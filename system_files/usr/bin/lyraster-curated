@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Lyraster Curated — Minimal native GTK4 / Libadwaita app installer."""
+
+from __future__ import annotations
+
+import json
+import locale
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+CATALOG_PATH = Path(
+    os.environ.get("LYRASTER_CURATED_CATALOG", "/usr/share/lyraster/curated-apps.json")
+)
+FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+HOMEBREW_INSTALL_URL = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+
+
+ABOUT_BIN = "/usr/bin/lyraster-about"
+
+
+def is_zh_locale() -> bool:
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            first = val.split(":")[0].strip()
+            if first:
+                return first.lower().startswith("zh")
+    try:
+        loc = locale.getlocale()[0] or ""
+    except ValueError:
+        loc = ""
+    return loc.lower().startswith("zh")
+
+
+def launch_about_window() -> tuple[bool, str]:
+    target = ABOUT_BIN
+    if not os.access(target, os.X_OK):
+        found = shutil.which("lyraster-about")
+        sibling = Path(__file__).resolve().with_name("lyraster-about")
+        if found:
+            target = found
+        elif sibling.is_file() and os.access(sibling, os.X_OK):
+            target = str(sibling)
+        else:
+            return False, f"{ABOUT_BIN} not found"
+    try:
+        subprocess.Popen(
+            [target],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True, ""
+    except OSError as exc:
+        return False, str(exc)
+
+
+def load_catalog(path: Path = CATALOG_PATH) -> list[dict[str, Any]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    groups = data.get("groups", [])
+    if not isinstance(groups, list):
+        raise ValueError("curated-apps.json: 'groups' must be a list")
+    return groups
+
+
+def get_installed_flatpaks() -> set[str]:
+    if not shutil.which("flatpak"):
+        return set()
+    res = subprocess.run(
+        ["flatpak", "list", "--app", "--columns=application"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return set()
+    return {line.strip() for line in res.stdout.splitlines() if line.strip()}
+
+
+def is_app_installed(app: dict[str, Any], installed_flatpaks: set[str]) -> bool:
+    kind = app.get("kind")
+    ref = str(app.get("ref", ""))
+    if kind == "flatpak":
+        return ref in installed_flatpaks
+    if kind == "homebrew":
+        return os.access(ref, os.X_OK) or shutil.which("brew") is not None
+    return False
+
+
+def ensure_user_flathub() -> None:
+    subprocess.run(
+        ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_URL],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def run_app_action(app: dict[str, Any], install: bool) -> tuple[bool, str]:
+    kind = app.get("kind")
+    ref = str(app.get("ref", ""))
+
+    if kind == "flatpak":
+        if not shutil.which("flatpak"):
+            return False, "flatpak is not installed"
+        if install:
+            ensure_user_flathub()
+            cmd = ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", ref]
+        else:
+            cmd = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", ref]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            return True, ""
+        # Fallback if app was installed system-wide
+        if not install:
+            res2 = subprocess.run(
+                ["flatpak", "uninstall", "-y", "--noninteractive", ref],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res2.returncode == 0:
+                return True, ""
+        msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip().splitlines()
+        return False, msg[-1] if msg else f"exit code {res.returncode}"
+
+    if kind == "homebrew":
+        if install:
+            env = os.environ.copy()
+            env["NONINTERACTIVE"] = "1"
+            cmd = ["bash", "-c", f"curl -fsSL '{HOMEBREW_INSTALL_URL}' | bash"]
+            res = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+            if res.returncode == 0:
+                return True, ""
+            msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip().splitlines()
+            return False, msg[-1] if msg else f"exit code {res.returncode}"
+        else:
+            brew_dir = Path("/home/linuxbrew/.linuxbrew")
+            if brew_dir.exists():
+                try:
+                    shutil.rmtree(brew_dir)
+                    return True, ""
+                except OSError as exc:
+                    return False, str(exc)
+            return True, ""
+
+    return False, f"unsupported app kind: {kind}"
+
+
+def run_gui() -> int:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, GLib, Gtk
+
+    zh = is_zh_locale()
+
+    class LyrasterCuratedWindow(Adw.ApplicationWindow):
+        def __init__(self, app: Adw.Application) -> None:
+            super().__init__(application=app)
+            self.set_title("Lyraster 精选" if zh else "Lyraster Curated")
+            self.set_default_size(640, 620)
+
+            self._groups = load_catalog()
+            self._rows: dict[str, dict[str, Any]] = {}
+            self._busy_ids: set[str] = set()
+
+            toolbar_view = Adw.ToolbarView()
+            header = Adw.HeaderBar()
+
+            about_btn = Gtk.Button(icon_name="help-about-symbolic")
+            about_btn.set_tooltip_text("关于 LyrasterOS" if zh else "About LyrasterOS")
+            about_btn.connect("clicked", self._on_about_clicked)
+            header.pack_end(about_btn)
+
+            refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic")
+            refresh_btn.set_tooltip_text("刷新状态" if zh else "Refresh status")
+            refresh_btn.connect("clicked", lambda _btn: self.refresh_states())
+            header.pack_end(refresh_btn)
+            toolbar_view.add_top_bar(header)
+
+            self._toast_overlay = Adw.ToastOverlay()
+            page = Adw.PreferencesPage()
+            page.set_title("Lyraster 精选" if zh else "Lyraster Curated")
+
+            for grp in self._groups:
+                pref_group = Adw.PreferencesGroup()
+                pref_group.set_title(grp["title_zh"] if zh else grp["title_en"])
+                for item in grp.get("apps", []):
+                    app_id = item["id"]
+                    row = Adw.ActionRow()
+                    row.set_title(item["name"])
+                    row.set_subtitle(item["summary_zh"] if zh else item["summary_en"])
+
+                    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                    box.set_valign(Gtk.Align.CENTER)
+
+                    spinner = Gtk.Spinner()
+                    spinner.set_visible(False)
+                    box.append(spinner)
+
+                    btn = Gtk.Button(label="安装" if zh else "Install")
+                    btn.set_valign(Gtk.Align.CENTER)
+                    btn.connect("clicked", self._on_action_clicked, item)
+                    box.append(btn)
+
+                    row.add_suffix(box)
+                    pref_group.add(row)
+                    self._rows[app_id] = {
+                        "item": item,
+                        "button": btn,
+                        "spinner": spinner,
+                        "installed": False,
+                    }
+                page.add(pref_group)
+
+            self._toast_overlay.set_child(page)
+            toolbar_view.set_content(self._toast_overlay)
+            self.set_content(toolbar_view)
+            self.refresh_states()
+
+        def _on_about_clicked(self, _button: Gtk.Button) -> None:
+            ok, err = launch_about_window()
+            if not ok:
+                msg = (
+                    f"无法打开关于窗口：{err}"
+                    if zh
+                    else f"Unable to open About LyrasterOS: {err}"
+                )
+                self._toast_overlay.add_toast(Adw.Toast.new(msg))
+
+        def refresh_states(self) -> None:
+            def worker() -> None:
+                installed_fp = get_installed_flatpaks()
+                states = {
+                    app_id: is_app_installed(meta["item"], installed_fp)
+                    for app_id, meta in self._rows.items()
+                }
+                GLib.idle_add(self._apply_states, states)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _apply_states(self, states: dict[str, bool]) -> bool:
+            for app_id, installed in states.items():
+                meta = self._rows.get(app_id)
+                if not meta or app_id in self._busy_ids:
+                    continue
+                meta["installed"] = installed
+                btn: Gtk.Button = meta["button"]
+                spinner: Gtk.Spinner = meta["spinner"]
+                spinner.stop()
+                spinner.set_visible(False)
+                btn.set_sensitive(True)
+                btn.remove_css_class("suggested-action")
+                btn.remove_css_class("destructive-action")
+                if installed:
+                    btn.set_label("卸载" if zh else "Remove")
+                else:
+                    btn.set_label("安装" if zh else "Install")
+                    btn.add_css_class("suggested-action")
+            return False
+
+        def _on_action_clicked(self, _button: Gtk.Button, item: dict[str, Any]) -> None:
+            app_id = item["id"]
+            if app_id in self._busy_ids:
+                return
+            meta = self._rows[app_id]
+            do_install = not meta["installed"]
+            self._busy_ids.add(app_id)
+
+            btn: Gtk.Button = meta["button"]
+            spinner: Gtk.Spinner = meta["spinner"]
+            btn.set_sensitive(False)
+            btn.set_label(("安装中…" if do_install else "卸载中…") if zh else ("Installing…" if do_install else "Removing…"))
+            spinner.set_visible(True)
+            spinner.start()
+
+            def worker() -> None:
+                ok, err = run_app_action(item, do_install)
+                GLib.idle_add(self._on_action_done, item, do_install, ok, err)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _on_action_done(self, item: dict[str, Any], do_install: bool, ok: bool, err: str) -> bool:
+            app_id = item["id"]
+            self._busy_ids.discard(app_id)
+            name = item["name"]
+            if ok:
+                msg = (
+                    f"{name} 已{'安装' if do_install else '卸载'}"
+                    if zh
+                    else f"{name} {'installed' if do_install else 'removed'}"
+                )
+            else:
+                msg = (
+                    f"{name} 操作失败：{err}"
+                    if zh
+                    else f"{name} failed: {err}"
+                )
+            self._toast_overlay.add_toast(Adw.Toast.new(msg))
+            self.refresh_states()
+            return False
+
+    class LyrasterCuratedApp(Adw.Application):
+        def __init__(self) -> None:
+            super().__init__(application_id="com.lyraster.Curated")
+
+        def do_startup(self) -> None:
+            Adw.Application.do_startup(self)
+            Gtk.Window.set_default_icon_name("com.lyraster.Curated")
+
+        def do_activate(self) -> None:
+            win = self.props.active_window
+            if not win:
+                win = LyrasterCuratedWindow(self)
+            win.present()
+
+    application = LyrasterCuratedApp()
+    return int(application.run(sys.argv))
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] in ("--list", "list"):
+        zh = is_zh_locale()
+        installed_fp = get_installed_flatpaks()
+        for grp in load_catalog():
+            print(f"[{grp['title_zh']} / {grp['title_en']}]")
+            for item in grp.get("apps", []):
+                state = "installed" if is_app_installed(item, installed_fp) else "available"
+                summary = item["summary_zh"] if zh else item["summary_en"]
+                print(f"  {item['id']:<14} {item['name']:<14} ({state}) - {summary}")
+        return 0
+    if len(sys.argv) >= 3 and sys.argv[1] in ("--install", "--remove"):
+        target_id = sys.argv[2].strip().lower()
+        do_install = sys.argv[1] == "--install"
+        for grp in load_catalog():
+            for item in grp.get("apps", []):
+                if item["id"] == target_id:
+                    ok, err = run_app_action(item, do_install)
+                    if not ok:
+                        print(f"lyraster-curated: {item['name']} failed: {err}", file=sys.stderr)
+                        return 1
+                    print(f"{item['name']}: {'installed' if do_install else 'removed'}")
+                    return 0
+        print(f"lyraster-curated: unknown curated app '{target_id}'", file=sys.stderr)
+        return 1
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

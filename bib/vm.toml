@@ -1,0 +1,6 @@
+[[customizations.user]]
+name = "vega"
+description = "Lyraster Observatory User"
+password = "$6$LyrasterVega01$2/r8H9NHS3si5mI4VL.4f3q8hVH.BcEFm/4cpVWQtaNwO3ClpXz3Ut9FjKau10LtgnTTOK3t1qeIjW5lKsPk01"
+shell = "/usr/bin/zsh"
+groups = ["wheel"]

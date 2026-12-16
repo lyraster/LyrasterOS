@@ -1,0 +1,220 @@
+name: Build Disk Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag (e.g. LYR-01); leave empty to skip publishing a Release"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  IMAGE_REF: ghcr.io/lyraster/lyrasteros:lyr-01
+
+jobs:
+  build-disk:
+    name: Build ${{ matrix.type }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            type: anaconda-iso
+            bib_config: iso.toml
+            artifact_name: LyrasterOS-LYR-01-Arpeggio-x86_64.iso
+          - arch: x86_64
+            runner: ubuntu-24.04
+            type: qcow2
+            bib_config: vm.toml
+            artifact_name: LyrasterOS-LYR-01-Arpeggio-x86_64.qcow2.zst
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            type: anaconda-iso
+            bib_config: iso.toml
+            artifact_name: LyrasterOS-LYR-01-Arpeggio-aarch64.iso
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            type: qcow2
+            bib_config: vm.toml
+            artifact_name: LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2.zst
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /opt/hostedtoolcache || true
+          df -h
+
+      - name: Ensure zstd is installed
+        run: |
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y zstd
+          fi
+
+      - name: Log in to GHCR and pull bootc image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman pull "${{ env.IMAGE_REF }}"
+
+      - name: Run bootc-image-builder (${{ matrix.type }})
+        run: |
+          mkdir -p ./output
+          sudo podman run --rm --privileged --pull=newer \
+            --security-opt label=type:unconfined_t \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            -v ./bib:/bib:ro \
+            -v ./output:/output \
+            ghcr.io/osbuild/bootc-image-builder:latest \
+            --type "${{ matrix.type }}" \
+            --local \
+            --rootfs xfs \
+            --config "/bib/${{ matrix.bib_config }}" \
+            "${{ env.IMAGE_REF }}"
+
+      - name: Package disk artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ./dist
+          if [ "${{ matrix.type }}" = "anaconda-iso" ]; then
+            sudo podman run --rm \
+              -v "$(pwd)/scripts:/scripts:ro" \
+              -v "$(pwd)/output:/in:ro" \
+              -v "$(pwd)/dist:/dist" \
+              "${{ env.IMAGE_REF }}" \
+              bash /scripts/rebrand-iso.sh /in/bootiso/install.iso "/dist/${{ matrix.artifact_name }}" "${{ matrix.arch }}"
+          else
+            sudo zstd -T0 --rm ./output/qcow2/disk.qcow2 -o "./dist/${{ matrix.artifact_name }}"
+          fi
+          sudo rm -rf ./output
+          sudo chown -R "$(id -u):$(id -g)" ./dist
+          ls -lh ./dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ./dist/${{ matrix.artifact_name }}
+          retention-days: 14
+
+  release:
+    name: Checksums & Release
+    needs: build-disk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /opt/hostedtoolcache || true
+          df -h
+
+      - name: Download disk artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ./artifacts
+          sha256sum LyrasterOS-LYR-01-Arpeggio-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload SHA256SUMS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: ./artifacts/SHA256SUMS
+          retention-days: 14
+
+      - name: Prepare & Publish GitHub Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAX_BYTES=2044723200
+          mkdir -p ./release-assets
+          cp ./artifacts/SHA256SUMS ./release-assets/SHA256SUMS
+
+          for f in ./artifacts/LyrasterOS-LYR-01-Arpeggio-*; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            size="$(stat -c%s "$f")"
+            if [ "$size" -gt "$MAX_BYTES" ]; then
+              echo "Splitting ${base} (${size} bytes > ${MAX_BYTES}) into 1900 MiB parts..."
+              split -b 1900M -d -a 2 "$f" "./release-assets/${base}.part"
+              (
+                cd ./release-assets
+                sha256sum "${base}.part"* >> SHA256SUMS
+              )
+            else
+              ln -f "$f" "./release-assets/${base}" || cp -a "$f" "./release-assets/${base}"
+            fi
+          done
+
+          echo "=== Release assets ==="
+          ls -lh ./release-assets
+          echo "=== Release SHA256SUMS ==="
+          cat ./release-assets/SHA256SUMS
+
+          cat > ./release-notes.md <<'EOF'
+          LyrasterOS LYR-01 Arpeggio dual-architecture (`x86_64` & `aarch64`) UEFI ISO and QCOW2 disk images.
+
+          ### Reassembling Split Assets
+          Files larger than GitHub's 2 GiB single-asset limit are split into `1900 MiB` parts (`.part00`, `.part01`, ...). Reassemble and verify checksums before flashing or booting:
+
+          ```bash
+          # Reassemble ISO (replace arch with x86_64 or aarch64 as needed)
+          cat LyrasterOS-LYR-01-Arpeggio-x86_64.iso.part* > LyrasterOS-LYR-01-Arpeggio-x86_64.iso
+          cat LyrasterOS-LYR-01-Arpeggio-aarch64.iso.part* > LyrasterOS-LYR-01-Arpeggio-aarch64.iso
+
+          # Reassemble QCOW2 VM image (replace arch with x86_64 or aarch64 as needed)
+          cat LyrasterOS-LYR-01-Arpeggio-x86_64.qcow2.zst.part* > LyrasterOS-LYR-01-Arpeggio-x86_64.qcow2.zst
+          cat LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2.zst.part* > LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2.zst
+
+          # Verify both split parts and reassembled files
+          sha256sum -c --ignore-missing SHA256SUMS
+          ```
+          EOF
+
+          if gh release view "${RELEASE_TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" -R "${GH_REPO}" ./release-assets/* --clobber
+            gh release edit "${RELEASE_TAG}" -R "${GH_REPO}" --notes-file ./release-notes.md --latest
+          else
+            gh release create "${RELEASE_TAG}" -R "${GH_REPO}" ./release-assets/* \
+              --target "${RELEASE_SHA}" \
+              --title "LyrasterOS ${RELEASE_TAG}" \
+              --notes-file ./release-notes.md \
+              --latest
+          fi

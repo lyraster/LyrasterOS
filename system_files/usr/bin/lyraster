@@ -1,0 +1,518 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BRAND_DIR="/usr/share/lyraster"
+NOCTALIA_XDG_DIR="/etc/xdg/noctalia"
+XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_DIR="${XDG_CONF}/lyraster"
+THEME_FILE="${STATE_DIR}/theme"
+AUDIO_FILE="${STATE_DIR}/audio"
+GREETD_CONF="/etc/greetd/config.toml"
+ARPEGGIO_WAV="${BRAND_DIR}/audio/arpeggio.wav"
+
+usage() {
+  cat <<'EOF'
+Usage: lyraster <command> [args]
+
+Commands:
+  info                                   Show LyrasterOS identity, theme, and bootc status
+  about [--text]                         Open About LyrasterOS window (or print text summary on TTY)
+  apps                                   Open Lyraster Curated (GTK4 one-click app installer)
+  install [list|<id>]                    List or install a curated app (run "list" for all curated apps)
+  remove <id>                            Uninstall a curated app
+  theme [observatory|conservatory|toggle] [--no-noctalia]
+                                         Get or switch active desktop theme
+  theme-sync <dark|light>                Sync desktop theme from Noctalia theme-mode hook
+  update                                 Run atomic OS update via bootc upgrade
+  autologin [on|off|status]              Configure greetd autologin into Niri
+  audio [on|off|test]                    Configure or test startup Arpeggio chime
+  dev-shell [--force]                    Copy Noctalia config.toml to ~/.config/noctalia/config.toml
+EOF
+}
+
+current_theme() {
+  local mode="observatory"
+  if [ -f "$THEME_FILE" ]; then
+    mode="$(tr -d '[:space:]' < "$THEME_FILE")"
+  fi
+  if [ "$mode" != "observatory" ] && [ "$mode" != "conservatory" ]; then
+    mode="observatory"
+  fi
+  printf '%s\n' "$mode"
+}
+
+atomic_write() {
+  local target="$1"
+  local content="$2"
+  local dir
+  dir="$(dirname "$target")"
+  mkdir -p "$dir"
+  local tmp
+  tmp="$(mktemp "${dir}/.$(basename "$target").XXXXXX")"
+  printf '%s\n' "$content" > "$tmp"
+  mv -f "$tmp" "$target"
+}
+
+sync_noctalia_wallpaper() {
+  local mode="$1"
+  command -v noctalia >/dev/null 2>&1 || return 0
+
+  local obs_wp="${BRAND_DIR}/wallpapers/observatory.png"
+  local con_wp="${BRAND_DIR}/wallpapers/conservatory.png"
+  local target_wp="${BRAND_DIR}/wallpapers/${mode}.png"
+  local current_wp=""
+
+  current_wp="$(noctalia msg wallpaper-get 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)"
+  if [ -z "$current_wp" ] || [ "$current_wp" = "$obs_wp" ] || [ "$current_wp" = "$con_wp" ]; then
+    if [ "$current_wp" != "$target_wp" ]; then
+      noctalia msg wallpaper-set "$target_wp" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+cmd_info() {
+  local mode audio_state kernel arch bootc_summary
+  mode="$(current_theme)"
+  if [ -f "$AUDIO_FILE" ]; then
+    audio_state="$(tr -d '[:space:]' < "$AUDIO_FILE")"
+  else
+    audio_state="on"
+  fi
+  kernel="$(uname -r)"
+  arch="$(uname -m)"
+
+  if [ -f "${BRAND_DIR}/branding/logo.ascii" ]; then
+    cat "${BRAND_DIR}/branding/logo.ascii"
+    printf '\n'
+  fi
+
+  printf 'OS:      LyrasterOS\n'
+  printf 'Version: LYR-01 Arpeggio\n'
+  if [ "$mode" = "conservatory" ]; then
+    printf 'Theme:   Conservatory (light)\n'
+  else
+    printf 'Theme:   Observatory (dark)\n'
+  fi
+  printf 'Audio:   Arpeggio (%s)\n' "$audio_state"
+  printf 'Kernel:  %s (%s)\n' "$kernel" "$arch"
+
+  if command -v bootc >/dev/null 2>&1; then
+    bootc_summary="$(bootc status --format=humanreadable 2>/dev/null || true)"
+    if [ -n "$bootc_summary" ]; then
+      printf '\nbootc status:\n%s\n' "$bootc_summary"
+    fi
+  fi
+}
+
+cmd_theme() {
+  local target=""
+  local no_noctalia=0
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --no-noctalia)
+        no_noctalia=1
+        ;;
+      observatory|conservatory|toggle)
+        if [ -n "$target" ]; then
+          printf 'lyraster theme: unexpected extra argument "%s"\n' "$1" >&2
+          return 1
+        fi
+        target="$1"
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      *)
+        printf 'lyraster theme: unknown argument "%s"\n' "$1" >&2
+        return 1
+        ;;
+    esac
+    shift
+  done
+
+  if [ -z "$target" ]; then
+    current_theme
+    return 0
+  fi
+
+  local mode
+  if [ "$target" = "toggle" ]; then
+    if [ "$(current_theme)" = "observatory" ]; then
+      mode="conservatory"
+    else
+      mode="observatory"
+    fi
+  else
+    mode="$target"
+  fi
+
+  mkdir -p "$STATE_DIR" "${XDG_CONF}/gtk-3.0" "${XDG_CONF}/gtk-4.0"
+  atomic_write "$THEME_FILE" "$mode"
+
+  ln -sfn "${BRAND_DIR}/niri/themes/${mode}.kdl" "${STATE_DIR}/niri-theme.kdl"
+  ln -sfn "${BRAND_DIR}/kitty/${mode}.conf" "${STATE_DIR}/kitty-theme.conf"
+  ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-4.0/gtk.css"
+  ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-3.0/gtk.css"
+
+  if command -v niri >/dev/null 2>&1; then
+    niri msg action load-config-file >/dev/null 2>&1 || true
+  fi
+
+  if command -v kitty >/dev/null 2>&1; then
+    local sock
+    for sock in /tmp/kitty-*.sock; do
+      if [ -S "$sock" ]; then
+        kitty @ --to "unix:$sock" set-colors -a -c "${STATE_DIR}/kitty-theme.conf" >/dev/null 2>&1 || true
+      fi
+    done
+  fi
+
+  if command -v gsettings >/dev/null 2>&1; then
+    if [ "$mode" = "observatory" ]; then
+      gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+    else
+      gsettings set org.gnome.desktop.interface color-scheme 'prefer-light' >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [ "$no_noctalia" -eq 0 ] && command -v noctalia >/dev/null 2>&1; then
+    local noctalia_mode="dark"
+    if [ "$mode" = "conservatory" ]; then
+      noctalia_mode="light"
+    fi
+    noctalia msg theme-mode-set "$noctalia_mode" >/dev/null 2>&1 || true
+    sync_noctalia_wallpaper "$mode"
+  fi
+}
+
+cmd_theme_sync() {
+  local noctalia_mode="${1:-}"
+  local mode=""
+
+  case "$noctalia_mode" in
+    dark)
+      mode="observatory"
+      ;;
+    light)
+      mode="conservatory"
+      ;;
+    *)
+      printf 'lyraster theme-sync: expected "dark" or "light" (got "%s")\n' "$noctalia_mode" >&2
+      return 1
+      ;;
+  esac
+
+  sync_noctalia_wallpaper "$mode"
+
+  if [ "$(current_theme)" = "$mode" ]; then
+    return 0
+  fi
+
+  cmd_theme "$mode" --no-noctalia
+}
+
+cmd_update() {
+  if ! command -v bootc >/dev/null 2>&1; then
+    printf 'lyraster update: bootc command not found.\n' >&2
+    return 1
+  fi
+
+  printf '◆ LyrasterOS OTA · Checking ghcr.io/lyraster/lyrasteros...\n'
+  local out rc=0
+  if [ "$(id -u)" -eq 0 ]; then
+    bootc upgrade || rc=$?
+  else
+    sudo bootc upgrade || rc=$?
+  fi
+
+  if [ "$rc" -ne 0 ]; then
+    printf 'Update failed (exit code %d).\n' "$rc" >&2
+    return "$rc"
+  fi
+
+  out="$(bootc status --format=humanreadable 2>/dev/null || true)"
+  if printf '%s' "$out" | grep -qiE 'Staged|Queued'; then
+    printf '\n◆ An updated deployment is staged. Run "systemctl reboot" when ready.\n'
+  else
+    printf '\n◆ System is up to date.\n'
+  fi
+}
+
+detect_autologin_user() {
+  if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+    if getent passwd "${SUDO_USER}" >/dev/null 2>&1; then
+      printf '%s\n' "${SUDO_USER}"
+      return 0
+    fi
+  fi
+
+  awk -F: '
+    $3 >= 1000 && $3 < 60000 &&
+    $1 != "nobody" &&
+    $7 != "" &&
+    $7 !~ /\/(nologin|false|sync)$/ {
+      print $1
+      exit
+    }
+  ' /etc/passwd
+}
+
+cmd_autologin() {
+  local action="${1:-status}"
+
+  case "$action" in
+    status)
+      if [ ! -f "$GREETD_CONF" ]; then
+        printf 'autologin: unconfigured (%s missing)\n' "$GREETD_CONF"
+        return 0
+      fi
+      if grep -q '^\[initial_session\]' "$GREETD_CONF"; then
+        local u
+        u="$(awk '
+          /^\[initial_session\]/ { in_sec=1; next }
+          /^\[/ { in_sec=0 }
+          in_sec && $1 == "user" { gsub(/"/, "", $3); print $3; exit }
+        ' "$GREETD_CONF")"
+        printf 'autologin: on (user=%s)\n' "${u:-unknown}"
+      else
+        printf 'autologin: off\n'
+      fi
+      ;;
+    on|off)
+      if [ "$(id -u)" -ne 0 ]; then
+        exec sudo "$0" autologin "$action"
+      fi
+
+      mkdir -p /etc/greetd /var/lib/lyraster
+      local greeter_user="greetd"
+      if ! id -u greetd >/dev/null 2>&1 && id -u greeter >/dev/null 2>&1; then
+        greeter_user="greeter"
+      fi
+
+      local tmp
+      tmp="$(mktemp /etc/greetd/.config.toml.XXXXXX)"
+
+      cat > "$tmp" <<EOF
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --time --remember --cmd /usr/libexec/lyraster-niri-session"
+user = "${greeter_user}"
+EOF
+
+      if [ "$action" = "on" ]; then
+        local target_user
+        target_user="$(detect_autologin_user || true)"
+        if [ -z "$target_user" ]; then
+          rm -f "$tmp"
+          printf 'lyraster autologin: no eligible non-root user found in /etc/passwd.\n' >&2
+          return 1
+        fi
+        cat >> "$tmp" <<EOF
+
+[initial_session]
+command = "/usr/libexec/lyraster-niri-session"
+user = "${target_user}"
+EOF
+        chmod 0644 "$tmp"
+        mv -f "$tmp" "$GREETD_CONF"
+        : > /var/lib/lyraster/autologin-configured
+        printf 'autologin: enabled for user "%s"\n' "$target_user"
+      else
+        chmod 0644 "$tmp"
+        mv -f "$tmp" "$GREETD_CONF"
+        : > /var/lib/lyraster/autologin-configured
+        printf 'autologin: disabled (tuigreet will prompt on boot)\n'
+      fi
+      ;;
+    *)
+      printf 'lyraster autologin: expected on, off, or status (got "%s")\n' "$action" >&2
+      return 1
+      ;;
+  esac
+}
+
+cmd_audio() {
+  local action="${1:-status}"
+  mkdir -p "$STATE_DIR"
+
+  case "$action" in
+    status)
+      if [ -f "$AUDIO_FILE" ]; then
+        tr -d '[:space:]' < "$AUDIO_FILE"
+        printf '\n'
+      else
+        printf 'on\n'
+      fi
+      ;;
+    on|off)
+      atomic_write "$AUDIO_FILE" "$action"
+      printf 'audio: %s\n' "$action"
+      ;;
+    test)
+      if [ ! -f "$ARPEGGIO_WAV" ]; then
+        printf 'lyraster audio: %s not found.\n' "$ARPEGGIO_WAV" >&2
+        return 1
+      fi
+      if command -v pw-play >/dev/null 2>&1; then
+        pw-play "$ARPEGGIO_WAV"
+      elif command -v paplay >/dev/null 2>&1; then
+        paplay "$ARPEGGIO_WAV"
+      elif command -v aplay >/dev/null 2>&1; then
+        aplay "$ARPEGGIO_WAV"
+      else
+        printf 'lyraster audio: no audio player (pw-play/paplay/aplay) available.\n' >&2
+        return 1
+      fi
+      ;;
+    *)
+      printf 'lyraster audio: expected on, off, test, or status (got "%s")\n' "$action" >&2
+      return 1
+      ;;
+  esac
+}
+
+cmd_about() {
+  local about_bin=""
+  if [ -x /usr/bin/lyraster-about ]; then
+    about_bin="/usr/bin/lyraster-about"
+  elif command -v lyraster-about >/dev/null 2>&1; then
+    about_bin="$(command -v lyraster-about)"
+  elif [ -x "$(dirname "$0")/lyraster-about" ]; then
+    about_bin="$(dirname "$0")/lyraster-about"
+  else
+    printf 'lyraster about: lyraster-about not found.\n' >&2
+    return 1
+  fi
+
+  if [ "$#" -gt 0 ]; then
+    exec "$about_bin" "$@"
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
+    exec "$about_bin"
+  else
+    exec "$about_bin" --text
+  fi
+}
+
+cmd_apps() {
+  if ! command -v lyraster-curated >/dev/null 2>&1; then
+    printf 'lyraster apps: lyraster-curated not found.\n' >&2
+    return 1
+  fi
+  exec lyraster-curated "$@"
+}
+
+cmd_install() {
+  local target="${1:-list}"
+  if ! command -v lyraster-curated >/dev/null 2>&1; then
+    printf 'lyraster install: lyraster-curated not found.\n' >&2
+    return 1
+  fi
+  if [ "$target" = "list" ] || [ "$target" = "--list" ]; then
+    lyraster-curated --list
+  else
+    lyraster-curated --install "$target"
+  fi
+}
+
+cmd_remove() {
+  local target="${1:-}"
+  if [ -z "$target" ]; then
+    printf 'Usage: lyraster remove <id>\n' >&2
+    return 1
+  fi
+  if ! command -v lyraster-curated >/dev/null 2>&1; then
+    printf 'lyraster remove: lyraster-curated not found.\n' >&2
+    return 1
+  fi
+  lyraster-curated --remove "$target"
+}
+
+cmd_dev_shell() {
+  local force=0
+  if [ "${1:-}" = "--force" ]; then
+    force=1
+  elif [ -n "${1:-}" ]; then
+    printf 'lyraster dev-shell: unknown argument "%s"\n' "$1" >&2
+    return 1
+  fi
+
+  local src="${NOCTALIA_XDG_DIR}/config.toml"
+  local dst_dir="${XDG_CONF}/noctalia"
+  local dst="${dst_dir}/config.toml"
+
+  if [ ! -f "$src" ]; then
+    printf 'lyraster dev-shell: %s not found.\n' "$src" >&2
+    return 1
+  fi
+
+  mkdir -p "$dst_dir"
+
+  if [ -L "$dst" ]; then
+    rm -f "$dst"
+  elif [ -e "$dst" ]; then
+    if [ "$force" -eq 0 ]; then
+      printf 'lyraster dev-shell: %s already exists. Pass --force to overwrite.\n' "$dst"
+      return 0
+    fi
+  fi
+
+  cp "$src" "$dst"
+  chmod u+w "$dst"
+  printf 'dev-shell: copied %s -> %s\n' "$src" "$dst"
+}
+
+main() {
+  local cmd="${1:-}"
+  if [ -z "$cmd" ] || [ "$cmd" = "-h" ] || [ "$cmd" = "--help" ] || [ "$cmd" = "help" ]; then
+    usage
+    exit 0
+  fi
+  shift
+
+  case "$cmd" in
+    info)
+      cmd_info "$@"
+      ;;
+    about)
+      cmd_about "$@"
+      ;;
+    apps)
+      cmd_apps "$@"
+      ;;
+    install)
+      cmd_install "$@"
+      ;;
+    remove)
+      cmd_remove "$@"
+      ;;
+    theme)
+      cmd_theme "$@"
+      ;;
+    theme-sync)
+      cmd_theme_sync "$@"
+      ;;
+    update)
+      cmd_update "$@"
+      ;;
+    autologin)
+      cmd_autologin "$@"
+      ;;
+    audio)
+      cmd_audio "$@"
+      ;;
+    dev-shell)
+      cmd_dev_shell "$@"
+      ;;
+    *)
+      printf 'lyraster: unknown command "%s"\n' "$cmd" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"

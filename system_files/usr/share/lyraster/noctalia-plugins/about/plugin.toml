@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+id = "lyraster/about"
+name = "About LyrasterOS"
+version = "1.0.0"
+plugin_api = 24
+author = "LyrasterOS"
+license = "GPL-3.0-or-later"
+icon = "info-circle"
+description = "Open About LyrasterOS from the Control Center"
+
+[[shortcut]]
+id = "about"
+entry = "shortcut.luau"

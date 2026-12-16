@@ -1,0 +1,128 @@
+{
+  "groups": [
+    {
+      "id": "office",
+      "title_zh": "办公与文档",
+      "title_en": "Office & Documents",
+      "apps": [
+        {
+          "id": "libreoffice",
+          "name": "LibreOffice",
+          "summary_zh": "完整文档、电子表格与演示文稿办公套件",
+          "summary_en": "Full office suite for documents, spreadsheets, and slides",
+          "kind": "flatpak",
+          "ref": "org.libreoffice.LibreOffice"
+        },
+        {
+          "id": "papers",
+          "name": "Papers",
+          "summary_zh": "原生 GTK4 极简 PDF 与电子文档阅读器",
+          "summary_en": "Minimal native GTK4 PDF and document viewer",
+          "kind": "flatpak",
+          "ref": "org.gnome.Papers"
+        },
+        {
+          "id": "apostrophe",
+          "name": "Apostrophe",
+          "summary_zh": "原生 GTK4 极简 Markdown 写作与预览编辑器",
+          "summary_en": "Minimal native GTK4 Markdown editor and previewer",
+          "kind": "flatpak",
+          "ref": "org.gnome.gitlab.somas.Apostrophe"
+        }
+      ]
+    },
+    {
+      "id": "media",
+      "title_zh": "影音与媒体",
+      "title_en": "Media",
+      "apps": [
+        {
+          "id": "showtime",
+          "name": "Showtime",
+          "summary_zh": "原生 GTK4 极简视频与音频播放器",
+          "summary_en": "Minimal native GTK4 video and media player",
+          "kind": "flatpak",
+          "ref": "org.gnome.Showtime"
+        },
+        {
+          "id": "amberol",
+          "name": "Amberol",
+          "summary_zh": "原生 GTK4 极简本地音乐播放器",
+          "summary_en": "Minimal native GTK4 local music player",
+          "kind": "flatpak",
+          "ref": "io.bassi.Amberol"
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "title_zh": "系统与应用管理",
+      "title_en": "System & Package Management",
+      "apps": [
+        {
+          "id": "resources",
+          "name": "Resources",
+          "summary_zh": "原生 GTK4 图形化系统资源与进程监视器",
+          "summary_en": "Native GTK4 graphical system resource and process monitor",
+          "kind": "flatpak",
+          "ref": "net.nokyan.Resources"
+        },
+        {
+          "id": "warehouse",
+          "name": "Warehouse",
+          "summary_zh": "Flatpak 应用图形化管理、清理与更新工具",
+          "summary_en": "Graphical Flatpak application manager and maintenance tool",
+          "kind": "flatpak",
+          "ref": "io.github.flattool.Warehouse"
+        },
+        {
+          "id": "flatseal",
+          "name": "Flatseal",
+          "summary_zh": "Flatpak 应用沙盒权限管理与审计工具",
+          "summary_en": "Flatpak application permissions manager",
+          "kind": "flatpak",
+          "ref": "com.github.tchx84.Flatseal"
+        },
+        {
+          "id": "localsend",
+          "name": "LocalSend",
+          "summary_zh": "跨平台开源局域网文件传输工具",
+          "summary_en": "Open-source LAN file sharing across macOS, iOS, Linux, and Windows",
+          "kind": "flatpak",
+          "ref": "org.localsend.localsend_app"
+        }
+      ]
+    },
+    {
+      "id": "developer",
+      "title_zh": "开发工具",
+      "title_en": "Developer Tools",
+      "apps": [
+        {
+          "id": "homebrew",
+          "name": "Homebrew",
+          "summary_zh": "Linux 命令行包管理器",
+          "summary_en": "Linux command-line package manager",
+          "kind": "homebrew",
+          "ref": "/home/linuxbrew/.linuxbrew/bin/brew"
+        },
+        {
+          "id": "boxbuddy",
+          "name": "BoxBuddy",
+          "summary_zh": "Distrobox 容器原生 GTK4 图形化管理工具",
+          "summary_en": "Native GTK4 GUI for managing Distrobox containers",
+          "kind": "flatpak",
+          "ref": "io.github.dvlv.boxbuddyrs"
+        },
+        {
+          "id": "vscodium",
+          "name": "VSCodium",
+          "summary_zh": "无遥测开源代码编辑器",
+          "summary_en": "Open-source telemetry-free code editor",
+          "kind": "flatpak",
+          "ref": "com.vscodium.codium"
+        }
+      ]
+    }
+  ]
+}

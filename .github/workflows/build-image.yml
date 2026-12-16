@@ -1,0 +1,82 @@
+name: Build OCI Image
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "LYR-*"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: lyraster/lyrasteros
+
+jobs:
+  build-arch:
+    name: Build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            platform: linux/amd64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup || true
+          df -h
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Build OCI image (${{ matrix.arch }})
+        run: |
+          podman build \
+            --platform "${{ matrix.platform }}" \
+            --format oci \
+            -t "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}-${{ matrix.arch }}" \
+            -f Containerfile \
+            .
+
+      - name: Push per-arch OCI image
+        run: |
+          podman push "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}-${{ matrix.arch }}"
+
+  merge-manifest:
+    name: Merge Multi-Arch Manifest
+    needs: build-arch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Create and push multi-arch manifest lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          podman manifest create lyraster-manifest
+          podman manifest add lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}-x86_64"
+          podman manifest add lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}-aarch64"
+
+          podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
+          podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:lyr-01"
+
+          if [[ "${{ github.ref }}" == refs/tags/LYR-* ]]; then
+            tag_lower=$(printf '%s' "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]')
+            podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag_lower}"
+          fi

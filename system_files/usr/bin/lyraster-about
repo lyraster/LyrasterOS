@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""About LyrasterOS (关于 LyrasterOS) — Minimal native GTK4 / Libadwaita system info window."""
+
+from __future__ import annotations
+
+import argparse
+import locale
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+OS_NAME = "LyrasterOS"
+OS_VERSION = "LYR-01 Arpeggio"
+DESKTOP_ENV = "Niri + Noctalia"
+LICENSE_TEXT = "GNU GPL v3.0"
+WEBSITE_URL = "https://lyraster.com"
+GITHUB_URL = "https://github.com/lyraster/LyrasterOS"
+
+APP_ICON_PATH = Path("/usr/share/lyraster/branding/app-icon.png")
+MONOGRAM_PATH = Path("/usr/share/lyraster/branding/monogram.svg")
+DEFAULT_ICON_NAME = "com.lyraster.Curated"
+
+
+def is_zh_locale() -> bool:
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            first = val.split(":")[0].strip()
+            if first:
+                return first.lower().startswith("zh")
+    try:
+        loc = locale.getlocale()[0] or ""
+    except ValueError:
+        loc = ""
+    return loc.lower().startswith("zh")
+
+
+def _clean_spaces(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _format_gib(num_bytes: int) -> str:
+    gib = num_bytes / float(1024**3)
+    if gib >= 100.0:
+        return f"{gib:.0f} GiB"
+    return f"{gib:.1f} GiB"
+
+
+def get_cpu_info(zh: bool = False) -> str:
+    model = ""
+    cores = os.cpu_count() or 0
+
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.is_file():
+        try:
+            text = cpuinfo.read_text(encoding="utf-8", errors="ignore")
+            for key in ("model name", "Model", "Hardware", "cpu model"):
+                match = re.search(rf"^{re.escape(key)}\s*:\s*(.+)$", text, re.MULTILINE)
+                if match:
+                    candidate = _clean_spaces(match.group(1))
+                    if candidate and candidate.lower() != "unknown":
+                        model = candidate
+                        break
+        except OSError:
+            pass
+
+    if not model and shutil.which("lscpu"):
+        env = os.environ.copy()
+        env["LC_ALL"] = "C"
+        env["LANG"] = "C"
+        res = subprocess.run(["lscpu"], env=env, capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            for key in ("Model name", "BIOS Model name"):
+                match = re.search(rf"^{re.escape(key)}\s*:\s*(.+)$", res.stdout, re.MULTILINE)
+                if match:
+                    candidate = _clean_spaces(match.group(1))
+                    if candidate and candidate not in ("-", "unknown", "Unknown"):
+                        model = candidate
+                        break
+
+    if not model and sys.platform == "darwin" and shutil.which("sysctl"):
+        res = subprocess.run(
+            ["sysctl", "-n", "machdep.cpu.brand_string"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            model = _clean_spaces(res.stdout)
+
+    if not model:
+        proc = _clean_spaces(platform.processor())
+        model = proc if proc and proc.lower() != "unknown" else platform.machine()
+
+    if cores > 0:
+        unit = "核心" if zh else ("core" if cores == 1 else "cores")
+        return f"{model} ({cores} {unit})"
+    return model or ("未知" if zh else "Unknown")
+
+
+def get_memory_info(zh: bool = False) -> str:
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        try:
+            text = meminfo.read_text(encoding="utf-8", errors="ignore")
+            match = re.search(r"^MemTotal:\s+(\d+)\s+kB$", text, re.MULTILINE)
+            if match:
+                total_bytes = int(match.group(1)) * 1024
+                return _format_gib(total_bytes)
+        except OSError:
+            pass
+
+    if sys.platform == "darwin" and shutil.which("sysctl"):
+        res = subprocess.run(
+            ["sysctl", "-n", "hw.memsize"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip().isdigit():
+            return _format_gib(int(res.stdout.strip()))
+
+    return "未知" if zh else "Unknown"
+
+
+def get_disk_info(zh: bool = False) -> str:
+    candidates = ("/var", "/") if sys.platform.startswith("linux") else ("/", "/var")
+    for mount in candidates:
+        if not os.path.exists(mount):
+            continue
+        try:
+            usage = shutil.disk_usage(mount)
+            if usage.total > 0:
+                return f"{_format_gib(usage.used)} / {_format_gib(usage.total)}"
+        except OSError:
+            continue
+    return "未知" if zh else "Unknown"
+
+
+def collect_system_info(zh: bool = False) -> list[tuple[str, str, str]]:
+    """Return ordered list of (key_id, localized_label, value)."""
+    arch = platform.machine() or ("未知" if zh else "Unknown")
+    kernel = platform.release() or ("未知" if zh else "Unknown")
+    cpu = get_cpu_info(zh=zh)
+    memory = get_memory_info(zh=zh)
+    disk = get_disk_info(zh=zh)
+
+    if zh:
+        return [
+            ("os", "操作系统", OS_NAME),
+            ("version", "版本", OS_VERSION),
+            ("arch", "架构", arch),
+            ("kernel", "内核", kernel),
+            ("desktop", "桌面环境", DESKTOP_ENV),
+            ("cpu", "处理器", cpu),
+            ("memory", "内存", memory),
+            ("disk", "存储空间", disk),
+            ("license", "开源许可", LICENSE_TEXT),
+        ]
+    return [
+        ("os", "OS", OS_NAME),
+        ("version", "Version", OS_VERSION),
+        ("arch", "Architecture", arch),
+        ("kernel", "Kernel", kernel),
+        ("desktop", "Desktop", DESKTOP_ENV),
+        ("cpu", "CPU", cpu),
+        ("memory", "Memory", memory),
+        ("disk", "Disk", disk),
+        ("license", "License", LICENSE_TEXT),
+    ]
+
+
+def format_system_info_text(rows: list[tuple[str, str, str]], zh: bool = False) -> str:
+    lines = [f"{OS_NAME} · {OS_VERSION}", ""]
+    if zh:
+        for _key, label, value in rows:
+            lines.append(f"{label}：{value}")
+        lines.append(f"官方网站：{WEBSITE_URL}")
+        lines.append(f"GitHub：{GITHUB_URL}")
+    else:
+        width = max(len(label) for _key, label, _val in rows + [("website", "Website", ""), ("github", "GitHub", "")]) + 1
+        for _key, label, value in rows:
+            lines.append(f"{(label + ':'):<{width}} {value}")
+        lines.append(f"{'Website:':<{width}} {WEBSITE_URL}")
+        lines.append(f"{'GitHub:':<{width}} {GITHUB_URL}")
+    return "\n".join(lines)
+
+
+def _resolve_brand_icon_path() -> Path | None:
+    if APP_ICON_PATH.is_file():
+        return APP_ICON_PATH
+    if MONOGRAM_PATH.is_file():
+        return MONOGRAM_PATH
+    return None
+
+
+def run_gui() -> int:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+    zh = is_zh_locale()
+
+    css_text = """
+        .lyraster-version-pill {
+            padding: 3px 12px;
+            border-radius: 999px;
+            background-color: alpha(@accent_bg_color, 0.14);
+            color: @accent_color;
+            font-weight: 600;
+            font-size: 0.88em;
+        }
+    """
+
+    class LyrasterAboutWindow(Adw.ApplicationWindow):
+        def __init__(self, app: Adw.Application) -> None:
+            super().__init__(application=app)
+            self.set_title("关于 LyrasterOS" if zh else "About LyrasterOS")
+            self.set_default_size(460, 680)
+
+            self._info_rows = collect_system_info(zh=zh)
+            self._info_text = format_system_info_text(self._info_rows, zh=zh)
+
+            toolbar_view = Adw.ToolbarView()
+            header = Adw.HeaderBar()
+            header.set_show_title(False)
+            toolbar_view.add_top_bar(header)
+
+            self._toast_overlay = Adw.ToastOverlay()
+            page = Adw.PreferencesPage()
+
+            # Centered minimalist identity header
+            identity_group = Adw.PreferencesGroup()
+            hero_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            hero_box.set_halign(Gtk.Align.CENTER)
+            hero_box.set_margin_top(4)
+            hero_box.set_margin_bottom(8)
+
+            icon_path = _resolve_brand_icon_path()
+            if icon_path is not None:
+                icon = Gtk.Image.new_from_file(str(icon_path))
+            else:
+                icon = Gtk.Image.new_from_icon_name(DEFAULT_ICON_NAME)
+            icon.set_pixel_size(96)
+            icon.set_size_request(96, 96)
+            icon.set_halign(Gtk.Align.CENTER)
+            hero_box.append(icon)
+
+            heading = Gtk.Label(label=OS_NAME)
+            heading.add_css_class("title-1")
+            heading.set_halign(Gtk.Align.CENTER)
+            heading.set_margin_top(6)
+            hero_box.append(heading)
+
+            version_pill = Gtk.Label(label=OS_VERSION)
+            version_pill.add_css_class("lyraster-version-pill")
+            version_pill.set_halign(Gtk.Align.CENTER)
+            hero_box.append(version_pill)
+
+            identity_group.add(hero_box)
+            page.add(identity_group)
+
+            # System & Hardware specification rows
+            spec_group = Adw.PreferencesGroup()
+            spec_group.set_title("系统信息" if zh else "System Details")
+            for _key, label, value in self._info_rows:
+                row = Adw.ActionRow()
+                row.add_css_class("property")
+                row.set_title(GLib.markup_escape_text(label))
+                row.set_subtitle(GLib.markup_escape_text(value))
+                if hasattr(row, "set_subtitle_selectable"):
+                    row.set_subtitle_selectable(True)
+                spec_group.add(row)
+            page.add(spec_group)
+
+            # Links
+            links_group = Adw.PreferencesGroup()
+            links_group.set_title("相关链接" if zh else "Links")
+            for title, subtitle, url in (
+                ("lyraster.com", WEBSITE_URL, WEBSITE_URL),
+                ("GitHub", GITHUB_URL, GITHUB_URL),
+            ):
+                link_row = Adw.ActionRow()
+                link_row.set_title(GLib.markup_escape_text(title))
+                link_row.set_subtitle(GLib.markup_escape_text(subtitle))
+                link_row.set_activatable(True)
+                ext_icon = Gtk.Image.new_from_icon_name("external-link-symbolic")
+                ext_icon.set_valign(Gtk.Align.CENTER)
+                link_row.add_suffix(ext_icon)
+                link_row.connect("activated", self._on_link_activated, url)
+                links_group.add(link_row)
+            page.add(links_group)
+
+            # Restrained Copy System Info button
+            actions_group = Adw.PreferencesGroup()
+            copy_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            copy_box.set_halign(Gtk.Align.CENTER)
+            copy_box.set_margin_top(4)
+            copy_box.set_margin_bottom(12)
+
+            copy_btn = Gtk.Button(label="复制系统信息" if zh else "Copy System Info")
+            copy_btn.add_css_class("pill")
+            copy_btn.connect("clicked", self._on_copy_clicked)
+            copy_box.append(copy_btn)
+            actions_group.add(copy_box)
+            page.add(actions_group)
+
+            self._toast_overlay.set_child(page)
+            toolbar_view.set_content(self._toast_overlay)
+            self.set_content(toolbar_view)
+
+        def _on_copy_clicked(self, _button: Gtk.Button) -> None:
+            clipboard = self.get_clipboard()
+            if clipboard is not None:
+                clipboard.set(self._info_text)
+                msg = "已复制系统信息" if zh else "System information copied"
+            else:
+                msg = "无法访问剪贴板" if zh else "Clipboard unavailable"
+            self._toast_overlay.add_toast(Adw.Toast.new(msg))
+
+        def _on_link_activated(self, _row: Adw.ActionRow, url: str) -> None:
+            try:
+                if hasattr(Gtk, "UriLauncher"):
+                    launcher = Gtk.UriLauncher.new(url)
+                    launcher.launch(self, None, None)
+                else:
+                    Gio.AppInfo.launch_default_for_uri(url, None)
+            except Exception:
+                msg = f"无法打开 {url}" if zh else f"Unable to open {url}"
+                self._toast_overlay.add_toast(Adw.Toast.new(msg))
+
+    class LyrasterAboutApp(Adw.Application):
+        def __init__(self) -> None:
+            super().__init__(application_id="com.lyraster.About")
+
+        def do_startup(self) -> None:
+            Adw.Application.do_startup(self)
+            Gtk.Window.set_default_icon_name(DEFAULT_ICON_NAME)
+            css_provider = Gtk.CssProvider()
+            if hasattr(css_provider, "load_from_string"):
+                css_provider.load_from_string(css_text)
+            else:
+                css_provider.load_from_data(css_text.encode("utf-8"))
+            display = Gdk.Display.get_default()
+            if display is not None:
+                Gtk.StyleContext.add_provider_for_display(
+                    display, css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+
+        def do_activate(self) -> None:
+            win = self.props.active_window
+            if not win:
+                win = LyrasterAboutWindow(self)
+            win.present()
+
+    application = LyrasterAboutApp()
+    return int(application.run([sys.argv[0]]))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="lyraster-about",
+        description="Display LyrasterOS system information.",
+    )
+    parser.add_argument(
+        "--text",
+        action="store_true",
+        help="Print plain-text system summary to stdout without opening a GTK window.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.text:
+        zh = is_zh_locale()
+        rows = collect_system_info(zh=zh)
+        print(format_system_info_text(rows, zh=zh))
+        return 0
+
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

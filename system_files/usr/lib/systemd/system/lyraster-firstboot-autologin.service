@@ -1,0 +1,13 @@
+[Unit]
+Description=LyrasterOS Firstboot Greetd Autologin Configuration
+Before=greetd.service
+After=systemd-user-sessions.service local-fs.target
+ConditionPathExists=!/var/lib/lyraster/autologin-configured
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lyraster-firstboot-autologin
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24" role="img" aria-label="Lyraster">
+  <!-- Optical small-size Lyraster Monogram aligned to a 24px integer grid -->
+  <g fill="#c4b5fd">
+    <path d="M 2 3 H 9 V 5 H 7 V 19 H 13 Q 15.2 19 16 15.5 V 21 H 2 V 19 H 4 V 5 H 2 Z"/>
+    <path d="M 12 3 H 22 V 21 H 18 V 19 H 20 V 5 H 12 Z"/>
+    <path d="M 14 8.3 L 17.2 11.5 L 14 14.7 L 10.8 11.5 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lyraster Curated
+Name[zh_CN]=Lyraster 精选
+Comment=Curated apps and tools for LyrasterOS
+Comment[zh_CN]=LyrasterOS 精选应用与工具
+Exec=/usr/bin/lyraster-curated
+Icon=com.lyraster.Curated
+Terminal=false
+Categories=System;Settings;PackageManager;
+Keywords=apps;store;libreoffice;apostrophe;amberol;flatseal;localsend;boxbuddy;vscodium;curated;软件;精选;
+StartupNotify=true

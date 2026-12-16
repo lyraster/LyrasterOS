@@ -1,0 +1,110 @@
+[shell]
+font_family = "DM Sans"
+setup_wizard_enabled = false
+
+[shell.panel]
+open_near_click_control_center = true
+control_center_position = "top_right"
+open_near_click_launcher = true
+launcher_placement = "attached"
+launcher_position = "top_left"
+
+[theme]
+source = "custom"
+custom_palette = "Lyraster"
+mode = "dark"
+shell_mode = "follow"
+pure_black_dark = false
+
+[bar]
+order = ["default"]
+
+[bar.default]
+enabled = true
+position = "top"
+thickness = 36
+auto_hide = false
+reserve_space = true
+layer = "top"
+background_opacity = 0.86
+border = "outline_variant"
+border_width = 0.0
+margin_edge = 0
+margin_ends = 0
+radius = 0
+widget_spacing = 6
+start = ["launcher", "workspaces"]
+center = ["clock"]
+end = ["tray", "network", "bluetooth", "volume", "battery", "control-center"]
+
+[widget.launcher]
+custom_image = "/usr/share/lyraster/branding/monogram-bar.svg"
+custom_image_colorize = true
+
+[widget.workspaces]
+style = "focus_hint"
+show_labels = true
+show_icons = false
+label_source = "id"
+
+[widget.clock]
+type = "clock"
+format = "{:%Y/%m/%d %H:%M}"
+tooltip_format = "{:%A, %B %d, %Y}"
+
+[dock]
+enabled = false
+
+[backdrop]
+enabled = true
+
+[wallpaper]
+directory = "/usr/share/lyraster/wallpapers"
+directory_dark = "/usr/share/lyraster/wallpapers/dark"
+directory_light = "/usr/share/lyraster/wallpapers/light"
+fill_mode = "crop"
+
+[wallpaper.default]
+path = "/usr/share/lyraster/wallpapers/observatory.png"
+
+[hooks]
+theme_mode_changed = "/usr/bin/lyraster theme-sync \"$NOCTALIA_THEME_MODE\""
+
+[plugins]
+enabled = ["lyraster/about"]
+
+[[plugins.source]]
+name = "official"
+kind = "git"
+location = "https://github.com/noctalia-dev/official-plugins"
+enabled = true
+
+[[plugins.source]]
+name = "community"
+kind = "git"
+location = "https://github.com/noctalia-dev/community-plugins"
+enabled = true
+
+[[plugins.source]]
+name = "lyraster"
+kind = "path"
+location = "/usr/share/lyraster/noctalia-plugins"
+enabled = true
+
+[[control_center.shortcuts]]
+type = "wifi"
+
+[[control_center.shortcuts]]
+type = "bluetooth"
+
+[[control_center.shortcuts]]
+type = "nightlight"
+
+[[control_center.shortcuts]]
+type = "notification"
+
+[[control_center.shortcuts]]
+type = "power_profile"
+
+[[control_center.shortcuts]]
+type = "lyraster/about:about"

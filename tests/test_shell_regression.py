@@ -1,0 +1,567 @@
+#!/usr/bin/env python3
+"""
+Regression and behavioral sandbox tests for LyrasterOS (LYR-01 Arpeggio) v2.0.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import unittest
+import wave
+import zlib
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def sha512_crypt(password: str, salt: str, rounds: int = 5000) -> str:
+    b64 = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    pw = password.encode("utf-8")
+    sl = salt[:16].encode("utf-8")
+
+    b = hashlib.sha512(pw + sl + pw).digest()
+    h_a = hashlib.sha512(pw + sl)
+    for _ in range(len(pw) // 64):
+        h_a.update(b)
+    h_a.update(b[: len(pw) % 64])
+    cnt = len(pw)
+    while cnt > 0:
+        h_a.update(b if (cnt & 1) else pw)
+        cnt >>= 1
+    a = h_a.digest()
+
+    h_dp = hashlib.sha512()
+    for _ in range(len(pw)):
+        h_dp.update(pw)
+    dp = h_dp.digest()
+    p = (dp * ((len(pw) + 63) // 64))[: len(pw)]
+
+    h_ds = hashlib.sha512()
+    for _ in range(16 + a[0]):
+        h_ds.update(sl)
+    ds = h_ds.digest()
+    s = (ds * ((len(sl) + 63) // 64))[: len(sl)]
+
+    c = a
+    for r in range(rounds):
+        hc = hashlib.sha512()
+        hc.update(p if (r & 1) else c)
+        if r % 3:
+            hc.update(s)
+        if r % 7:
+            hc.update(p)
+        hc.update(c if (r & 1) else p)
+        c = hc.digest()
+
+    def b64_3(b2: int, b1: int, b0: int, n: int = 4) -> str:
+        w = (b2 << 16) | (b1 << 8) | b0
+        out = []
+        for _ in range(n):
+            out.append(b64[w & 0x3F])
+            w >>= 6
+        return "".join(out)
+
+    encoded = (
+        b64_3(c[0], c[21], c[42])
+        + b64_3(c[22], c[43], c[1])
+        + b64_3(c[44], c[2], c[23])
+        + b64_3(c[3], c[24], c[45])
+        + b64_3(c[25], c[46], c[4])
+        + b64_3(c[47], c[5], c[26])
+        + b64_3(c[6], c[27], c[48])
+        + b64_3(c[28], c[49], c[7])
+        + b64_3(c[50], c[8], c[29])
+        + b64_3(c[9], c[30], c[51])
+        + b64_3(c[31], c[52], c[10])
+        + b64_3(c[53], c[11], c[32])
+        + b64_3(c[12], c[33], c[54])
+        + b64_3(c[34], c[55], c[13])
+        + b64_3(c[56], c[14], c[35])
+        + b64_3(c[15], c[36], c[57])
+        + b64_3(c[37], c[58], c[16])
+        + b64_3(c[59], c[17], c[38])
+        + b64_3(c[18], c[39], c[60])
+        + b64_3(c[40], c[61], c[19])
+        + b64_3(c[62], c[20], c[41])
+        + b64_3(0, 0, c[63], 2)
+    )
+    return f"$6${salt}${encoded}"
+
+
+def decode_rgb_png_mean(path: Path) -> tuple[int, int, float]:
+    raw = path.read_bytes()
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+    pos = 8
+    w = h = bd = ct = 0
+    idat = bytearray()
+    while pos + 8 <= len(raw):
+        ln = struct.unpack(">I", raw[pos : pos + 4])[0]
+        tag = raw[pos + 4 : pos + 8]
+        data = raw[pos + 8 : pos + 8 + ln]
+        pos += 12 + ln
+        if tag == b"IHDR":
+            w, h, bd, ct = struct.unpack(">IIBB", data[:10])
+        elif tag == b"IDAT":
+            idat.extend(data)
+        elif tag == b"IEND":
+            break
+    assert bd == 8 and ct == 2
+    dec = zlib.decompress(bytes(idat))
+    stride = w * 3
+    total = 0
+    for row_idx in range(h):
+        off = row_idx * (stride + 1)
+        assert dec[off] == 0
+        total += sum(dec[off + 1 : off + 1 + stride])
+    return w, h, total / float(w * h * 3)
+
+
+def make_stub(path: Path, body: str) -> None:
+    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+
+
+class TestLyrasterRegressions(unittest.TestCase):
+    def test_bib_vm_toml_sha512_hash_matches_vega_arpeggio(self) -> None:
+        vm = tomllib.loads((REPO_ROOT / "bib/vm.toml").read_text(encoding="utf-8"))
+        vega = next(u for u in vm["customizations"]["user"] if u["name"] == "vega")
+        pw_hash = vega["password"]
+        parts = pw_hash.split("$")
+        self.assertEqual(parts[1], "6")
+        self.assertEqual(sha512_crypt("vega-arpeggio", parts[2]), pw_hash)
+
+    def test_arpeggio_audio_synthesis_quality(self) -> None:
+        script = (REPO_ROOT / "build_files/02-fonts-and-assets.sh").read_text(encoding="utf-8")
+        m = re.search(
+            r"python3\s+-\s+<<\s*['\"]?([A-Za-z0-9_]+)['\"]?\s*\n(.*?)\n\1\b",
+            script,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m, "Failed to locate arpeggio Python heredoc")
+        assert m is not None
+        py_code = m.group(2)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_wav = Path(tmpdir) / "arpeggio.wav"
+            synth = Path(tmpdir) / "synth.py"
+            synth.write_text(
+                py_code.replace("/usr/share/lyraster/audio/arpeggio.wav", str(out_wav)),
+                encoding="utf-8",
+            )
+            res = subprocess.run([sys.executable, str(synth)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            raw = out_wav.read_bytes()
+            self.assertEqual(raw[:4], b"RIFF")
+            self.assertEqual(raw[8:12], b"WAVE")
+
+            with wave.open(str(out_wav), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getsampwidth(), 2)
+                self.assertEqual(wf.getframerate(), 44100)
+                nf = wf.getnframes()
+                self.assertAlmostEqual(nf / 44100.0, 1.5, places=2)
+                samples = struct.unpack(f"<{nf}h", wf.readframes(nf))
+
+            peak = max(abs(s) for s in samples)
+            rms = math.sqrt(sum(s * s for s in samples) / len(samples))
+            self.assertLess(peak, 32767)
+            self.assertGreater(rms, 100.0)
+            self.assertLessEqual(max(abs(s) for s in samples[-10:]), 5)
+
+    def test_generate_wallpapers_stdlib_smoke(self) -> None:
+        gen_script = REPO_ROOT / "build_files/generate-wallpapers.py"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / "wallpapers"
+            runner = (
+                "import runpy, sys\n"
+                "gen, out = sys.argv[1], sys.argv[2]\n"
+                "sys.modules['numpy'] = None\n"
+                "sys.modules['PIL'] = None\n"
+                "sys.argv = [gen, '--out-dir', out, '--width', '64', '--height', '36']\n"
+                "runpy.run_path(gen, run_name='__main__')\n"
+            )
+            res = subprocess.run(
+                [sys.executable, "-c", runner, str(gen_script), str(out_dir)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("stdlib", res.stdout)
+
+            ow, oh, omean = decode_rgb_png_mean(out_dir / "observatory.png")
+            cw, ch, cmean = decode_rgb_png_mean(out_dir / "conservatory.png")
+            self.assertEqual((ow, oh), (64, 36))
+            self.assertEqual((cw, ch), (64, 36))
+            self.assertLess(omean, 45.0)
+            self.assertGreater(cmean, 165.0)
+
+    def test_session_init_handles_unset_user_env_and_seeds_noctalia_fcitx5(self) -> None:
+        """Regression: lyraster-session-init runs cleanly under set -u with USER unset, seeds configs, and plays arpeggio once."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            home = root / "home"
+            bindir = root / "bin"
+            runtime_dir = root / "runtime"
+            share = root / "usr/share/lyraster"
+            noctalia_xdg = root / "etc/xdg/noctalia"
+            skel = root / "etc/skel"
+            log_file = root / "calls.log"
+
+            home.mkdir(parents=True)
+            bindir.mkdir(parents=True)
+            runtime_dir.mkdir(parents=True)
+            (share / "audio").mkdir(parents=True)
+            (share / "audio/arpeggio.wav").write_bytes(b"RIFF")
+            (noctalia_xdg / "palettes").mkdir(parents=True)
+            (skel / ".config/fcitx5/conf").mkdir(parents=True)
+
+            shutil.copy2(
+                REPO_ROOT / "system_files/etc/xdg/noctalia/palettes/Lyraster.json",
+                noctalia_xdg / "palettes/Lyraster.json",
+            )
+            shutil.copy2(
+                REPO_ROOT / "system_files/etc/skel/.config/fcitx5/profile",
+                skel / ".config/fcitx5/profile",
+            )
+            shutil.copy2(
+                REPO_ROOT / "system_files/etc/skel/.config/fcitx5/conf/pinyin.conf",
+                skel / ".config/fcitx5/conf/pinyin.conf",
+            )
+
+            make_stub(bindir / "lyraster", f'echo "lyraster $*" >> "{log_file}"\n')
+            make_stub(bindir / "fcitx5", f'echo "fcitx5 $*" >> "{log_file}"\n')
+            make_stub(bindir / "noctalia", f'echo "noctalia $*" >> "{log_file}"\n')
+            make_stub(bindir / "pgrep", "exit 1\n")
+            make_stub(
+                bindir / "wpctl",
+                'if [ "${1:-}" = "status" ]; then echo "Sinks:"; fi\nexit 0\n',
+            )
+            make_stub(bindir / "pw-play", f'echo "pw-play $*" >> "{log_file}"\n')
+
+            sinit_src = (REPO_ROOT / "system_files/usr/libexec/lyraster-session-init").read_text(encoding="utf-8")
+            sinit_patched = (
+                sinit_src.replace('NOCTALIA_XDG_DIR="/etc/xdg/noctalia"', f'NOCTALIA_XDG_DIR="{noctalia_xdg}"')
+                .replace('SKEL_DIR="/etc/skel"', f'SKEL_DIR="{skel}"')
+                .replace("/usr/share/lyraster", str(share))
+            )
+            sinit = bindir / "lyraster-session-init"
+            sinit.write_text(sinit_patched, encoding="utf-8")
+            sinit.chmod(0o755)
+
+            minimal_env = {
+                "HOME": str(home),
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "XDG_RUNTIME_DIR": str(runtime_dir),
+            }
+            res = subprocess.run(["bash", str(sinit)], env=minimal_env, capture_output=True, text=True, check=False)
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"lyraster-session-init failed when USER is unset: stdout={res.stdout!r} stderr={res.stderr!r}",
+            )
+
+            # Wait briefly for background audio subshell to write PLAYED_MARKER
+            marker = runtime_dir / "lyraster-arpeggio-played"
+            for _ in range(30):
+                if marker.exists():
+                    break
+                time.sleep(0.05)
+
+            self.assertTrue(marker.is_file(), "arpeggio played marker was not created")
+            self.assertEqual((home / ".config/lyraster/theme").read_text(encoding="utf-8").strip(), "observatory")
+            self.assertEqual((home / ".config/lyraster/audio").read_text(encoding="utf-8").strip(), "on")
+            self.assertEqual(
+                (home / ".config/noctalia/palettes/Lyraster.json").read_text(encoding="utf-8"),
+                (noctalia_xdg / "palettes/Lyraster.json").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                (home / ".config/fcitx5/profile").read_text(encoding="utf-8"),
+                (skel / ".config/fcitx5/profile").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                (home / ".config/fcitx5/conf/pinyin.conf").read_text(encoding="utf-8"),
+                (skel / ".config/fcitx5/conf/pinyin.conf").read_text(encoding="utf-8"),
+            )
+            # User override on pinyin.conf must be preserved on subsequent runs
+            (home / ".config/fcitx5/conf/pinyin.conf").write_text("FirstRun=False\nCloudPinyinEnabled=True\n", encoding="utf-8")
+
+            # Run a second time to ensure arpeggio is NOT replayed in same runtime session
+            res2 = subprocess.run(["bash", str(sinit)], env=minimal_env, capture_output=True, text=True, check=False)
+            self.assertEqual(res2.returncode, 0)
+            self.assertIn("CloudPinyinEnabled=True", (home / ".config/fcitx5/conf/pinyin.conf").read_text(encoding="utf-8"))
+            time.sleep(0.1)
+
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertIn("lyraster theme observatory --no-noctalia", calls)
+            self.assertIn("fcitx5 -d", calls)
+            self.assertTrue(any(c.startswith("noctalia") for c in calls))
+            pw_calls = [c for c in calls if c.startswith("pw-play ")]
+            self.assertEqual(len(pw_calls), 1, f"Expected arpeggio.wav to play once, got {pw_calls}")
+
+    def test_lyraster_cli_v2_theme_sync_info_audio_dev_shell_sandbox(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            home = root / "home"
+            xdg = home / ".config"
+            bindir = root / "bin"
+            share = root / "usr/share/lyraster"
+            noctalia_xdg = root / "etc/xdg/noctalia"
+            wp_state = root / "current_wp.txt"
+            log_file = root / "cli_calls.log"
+
+            xdg.mkdir(parents=True)
+            bindir.mkdir(parents=True)
+            (noctalia_xdg / "palettes").mkdir(parents=True)
+
+            shutil.copytree(REPO_ROOT / "system_files/usr/share/lyraster", share)
+            (share / "audio").mkdir(parents=True, exist_ok=True)
+            (share / "audio/arpeggio.wav").write_bytes(b"RIFF")
+            shutil.copy2(REPO_ROOT / "system_files/etc/xdg/noctalia/config.toml", noctalia_xdg / "config.toml")
+            shutil.copy2(
+                REPO_ROOT / "system_files/etc/xdg/noctalia/palettes/Lyraster.json",
+                noctalia_xdg / "palettes/Lyraster.json",
+            )
+
+            make_stub(
+                bindir / "noctalia",
+                f'''echo "noctalia $*" >> "{log_file}"
+if [ "${{1:-}}" = "msg" ] && [ "${{2:-}}" = "wallpaper-get" ]; then
+  [ -f "{wp_state}" ] && cat "{wp_state}"
+  exit 0
+fi
+if [ "${{1:-}}" = "msg" ] && [ "${{2:-}}" = "wallpaper-set" ]; then
+  printf '%s\\n' "${{3:-}}" > "{wp_state}"
+  exit 0
+fi
+exit 0
+''',
+            )
+            make_stub(bindir / "niri", f'echo "niri $*" >> "{log_file}"\n')
+            make_stub(bindir / "gsettings", f'echo "gsettings $*" >> "{log_file}"\n')
+
+            cli_src = (REPO_ROOT / "system_files/usr/bin/lyraster").read_text(encoding="utf-8")
+            cli = bindir / "lyraster"
+            cli.write_text(
+                cli_src.replace('BRAND_DIR="/usr/share/lyraster"', f'BRAND_DIR="{share}"').replace(
+                    'NOCTALIA_XDG_DIR="/etc/xdg/noctalia"', f'NOCTALIA_XDG_DIR="{noctalia_xdg}"'
+                ),
+                encoding="utf-8",
+            )
+            cli.chmod(0o755)
+
+            env = {
+                "HOME": str(home),
+                "XDG_CONFIG_HOME": str(xdg),
+                "PATH": f"{bindir}:/usr/bin:/bin",
+            }
+
+            def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run([str(cli), *args], env=env, capture_output=True, text=True, check=False)
+
+            # 1. info identity
+            info_res = run_cli("info")
+            self.assertEqual(info_res.returncode, 0, info_res.stderr)
+            self.assertIn("OS:      LyrasterOS", info_res.stdout)
+            self.assertIn("Version: LYR-01 Arpeggio", info_res.stdout)
+
+            # 2. theme toggle & symlinks & Noctalia IPC
+            self.assertEqual(run_cli("theme").stdout.strip(), "observatory")
+            self.assertEqual(run_cli("theme", "toggle").returncode, 0)
+            self.assertEqual(run_cli("theme").stdout.strip(), "conservatory")
+            self.assertEqual(
+                os.readlink(xdg / "lyraster/niri-theme.kdl"),
+                str(share / "niri/themes/conservatory.kdl"),
+            )
+            self.assertEqual(
+                os.readlink(xdg / "lyraster/kitty-theme.conf"),
+                str(share / "kitty/conservatory.conf"),
+            )
+            self.assertEqual(
+                os.readlink(xdg / "gtk-4.0/gtk.css"),
+                str(share / "gtk/conservatory.css"),
+            )
+            self.assertEqual(wp_state.read_text(encoding="utf-8").strip(), str(share / "wallpapers/conservatory.png"))
+
+            # 3. theme-sync short-circuit when already matching, and switching when different
+            log_file.write_text("", encoding="utf-8")
+            self.assertEqual(run_cli("theme-sync", "light").returncode, 0)
+            sync_calls = log_file.read_text(encoding="utf-8")
+            self.assertNotIn("niri msg action load-config-file", sync_calls)
+
+            self.assertEqual(run_cli("theme-sync", "dark").returncode, 0)
+            self.assertEqual(run_cli("theme").stdout.strip(), "observatory")
+            self.assertEqual(wp_state.read_text(encoding="utf-8").strip(), str(share / "wallpapers/observatory.png"))
+
+            # 4. Custom wallpaper preservation
+            custom_wp = "/home/vega/Pictures/custom.png"
+            wp_state.write_text(custom_wp + "\n", encoding="utf-8")
+            self.assertEqual(run_cli("theme", "conservatory").returncode, 0)
+            self.assertEqual(wp_state.read_text(encoding="utf-8").strip(), custom_wp)
+
+            # 5. audio status / off
+            self.assertEqual(run_cli("audio", "status").stdout.strip(), "on")
+            self.assertEqual(run_cli("audio", "off").returncode, 0)
+            self.assertEqual(run_cli("audio", "status").stdout.strip(), "off")
+
+            # 6. dev-shell preserves palettes/ and respects --force
+            pal_dir = xdg / "noctalia/palettes"
+            pal_dir.mkdir(parents=True)
+            (pal_dir / "Lyraster.json").write_text('{"custom": true}\n', encoding="utf-8")
+            self.assertEqual(run_cli("dev-shell").returncode, 0)
+            self.assertTrue((xdg / "noctalia/config.toml").is_file())
+            self.assertEqual((pal_dir / "Lyraster.json").read_text(encoding="utf-8"), '{"custom": true}\n')
+
+            (xdg / "noctalia/config.toml").write_text("# user edit\n", encoding="utf-8")
+            self.assertEqual(run_cli("dev-shell").returncode, 0)
+            self.assertEqual((xdg / "noctalia/config.toml").read_text(encoding="utf-8"), "# user edit\n")
+            self.assertEqual(run_cli("dev-shell", "--force").returncode, 0)
+            self.assertIn('custom_palette = "Lyraster"', (xdg / "noctalia/config.toml").read_text(encoding="utf-8"))
+
+    def test_firstboot_autologin_fstab_cleanup_and_zsh_sandbox(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            etc = root / "etc"
+            greetd_dir = etc / "greetd"
+            state_dir = root / "var/lib/lyraster"
+            bindir = root / "bin"
+            log_file = root / "firstboot_calls.log"
+
+            greetd_dir.mkdir(parents=True)
+            state_dir.mkdir(parents=True)
+            bindir.mkdir(parents=True)
+
+            passwd_file = etc / "passwd"
+            passwd_file.write_text(
+                "root:x:0:0:root:/root:/bin/bash\n"
+                "greetd:x:990:990:greetd:/:/sbin/nologin\n"
+                "vega:x:1000:1000:Vega:/home/vega:/bin/bash\n",
+                encoding="utf-8",
+            )
+
+            fstab_file = etc / "fstab"
+            fstab_file.write_text(
+                "# Top-level fstab comment\n"
+                "  # / indented comment must stay\n"
+                "\n"
+                "UUID=1111-AAAA / xfs defaults 0 0\n"
+                "UUID=2222-BBBB /boot ext4 defaults 1 2\n"
+                "UUID=3333-CCCC /boot/efi vfat umask=0077,shortname=winnt 0 2\n"
+                "UUID=4444-DDDD /var xfs defaults 0 0\n",
+                encoding="utf-8",
+            )
+
+            make_stub(
+                bindir / "id",
+                'if [ "${1:-}" = "-u" ] && [ "${2:-}" = "greetd" ]; then echo 990; exit 0; fi\n'
+                'exec /usr/bin/id "$@"\n',
+            )
+            make_stub(
+                bindir / "getent",
+                f'if [ "${{1:-}}" = "passwd" ]; then grep "^${{2:-}}:" "{passwd_file}"; exit $?; fi\nexit 1\n',
+            )
+            make_stub(bindir / "usermod", f'echo "usermod $*" >> "{log_file}"\n')
+            make_stub(bindir / "restorecon", f'echo "restorecon $*" >> "{log_file}"\n')
+            make_stub(bindir / "systemctl", f'echo "systemctl $*" >> "{log_file}"\n')
+
+            fb_src = (REPO_ROOT / "system_files/usr/libexec/lyraster-firstboot-autologin").read_text(encoding="utf-8")
+            # Redirect /etc/* and /var/lib/lyraster paths into sandbox
+            fb_patched = (
+                fb_src.replace("/etc/os-release", str(etc / "os-release"))
+                .replace("/etc/greetd/.config.toml.XXXXXX", str(greetd_dir / ".config.toml.XXXXXX"))
+                .replace("/etc/greetd/config.toml", str(greetd_dir / "config.toml"))
+                .replace("mkdir -p /etc/greetd", f"mkdir -p {greetd_dir}")
+                .replace("/var/lib/lyraster", str(state_dir))
+                .replace("/etc/passwd", str(passwd_file))
+                .replace("/etc/.fstab.XXXXXX", str(etc / ".fstab.XXXXXX"))
+                .replace("/etc/fstab", str(fstab_file))
+                .replace("/run/systemd/system", str(root / "run/systemd/system"))
+            )
+            fb_script = bindir / "lyraster-firstboot-autologin"
+            fb_script.write_text(fb_patched, encoding="utf-8")
+            fb_script.chmod(0o755)
+
+            res = subprocess.run(
+                ["bash", str(fb_script)],
+                env={"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(root)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f"firstboot failed: stdout={res.stdout!r} stderr={res.stderr!r}")
+
+            os_rel = (etc / "os-release").read_text(encoding="utf-8")
+            self.assertIn('NAME="LyrasterOS"', os_rel)
+            self.assertIn('PRETTY_NAME="LyrasterOS"', os_rel)
+            self.assertIn('VERSION="LYR-01 Arpeggio"', os_rel)
+            self.assertIn('VERSION_ID="LYR-01"', os_rel)
+            self.assertIn("ID=lyrasteros", os_rel)
+
+            greetd_conf = (greetd_dir / "config.toml").read_text(encoding="utf-8")
+            self.assertIn('user = "vega"', greetd_conf)
+            self.assertIn('command = "/usr/libexec/lyraster-niri-session"', greetd_conf)
+            self.assertIn(
+                'command = "tuigreet --time --remember --cmd /usr/libexec/lyraster-niri-session"',
+                greetd_conf,
+            )
+            self.assertTrue((state_dir / "autologin-configured").is_file())
+
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertIn("usermod -s /usr/bin/zsh vega", calls)
+
+            new_fstab = fstab_file.read_text(encoding="utf-8")
+            self.assertNotIn("UUID=1111-AAAA", new_fstab)
+            self.assertIn("# Top-level fstab comment", new_fstab)
+            self.assertIn("  # / indented comment must stay", new_fstab)
+            self.assertIn("UUID=2222-BBBB /boot ext4 defaults 1 2", new_fstab)
+            self.assertIn("UUID=3333-CCCC /boot/efi vfat umask=0077,shortname=winnt 0 2", new_fstab)
+            self.assertIn("UUID=4444-DDDD /var xfs defaults 0 0", new_fstab)
+
+    def test_lyraster_about_and_curated_cli_bilingual(self) -> None:
+        about_bin = REPO_ROOT / "system_files/usr/bin/lyraster-about"
+        curated_bin = REPO_ROOT / "system_files/usr/bin/lyraster-curated"
+        catalog = REPO_ROOT / "system_files/usr/share/lyraster/curated-apps.json"
+
+        env_en = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"}
+        res_en = subprocess.run([sys.executable, str(about_bin), "--text"], env=env_en, capture_output=True, text=True, check=False)
+        self.assertEqual(res_en.returncode, 0, res_en.stderr)
+        self.assertIn("LyrasterOS", res_en.stdout)
+        self.assertIn("LYR-01 Arpeggio", res_en.stdout)
+        self.assertIn("GNU GPL v3.0", res_en.stdout)
+
+        env_zh = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "zh_CN.UTF-8"}
+        res_zh = subprocess.run([sys.executable, str(about_bin), "--text"], env=env_zh, capture_output=True, text=True, check=False)
+        self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
+        self.assertIn("操作系统：LyrasterOS", res_zh.stdout)
+        self.assertIn("版本：LYR-01 Arpeggio", res_zh.stdout)
+
+        env_curated = dict(env_en)
+        env_curated["LYRASTER_CURATED_CATALOG"] = str(catalog)
+        res_list = subprocess.run(
+            [sys.executable, str(curated_bin), "--list"],
+            env=env_curated,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_list.returncode, 0, res_list.stderr)
+        for app_id in (
+            "libreoffice", "papers", "apostrophe", "showtime", "amberol",
+            "resources", "warehouse", "flatseal", "localsend", "homebrew", "boxbuddy", "vscodium",
+        ):
+            self.assertIn(f"  {app_id} ", res_list.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

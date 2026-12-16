@@ -1,0 +1,38 @@
+# LyrasterOS Fish Configuration — Minimal Optical Prompt
+
+set -g fish_greeting
+set -gx EDITOR nvim
+set -gx VISUAL nvim
+
+# Activate Homebrew automatically if installed via Lyraster Curated
+if test -x /home/linuxbrew/.linuxbrew/bin/brew
+    eval (/home/linuxbrew/.linuxbrew/bin/brew shellenv)
+end
+
+if status is-interactive
+    alias ll "ls -lah"
+    alias la "ls -A"
+    alias vi "nvim"
+    alias vim "nvim"
+    alias ff "fastfetch"
+end
+
+function fish_prompt
+    set -l last_status $status
+    set_color a78bfa
+    echo -n "◆ "
+    set_color normal
+    echo -n "$USER"
+    set_color 7b7196
+    echo -n "@"(prompt_hostname)" · "
+    set_color e2a86b
+    echo -n (prompt_pwd)
+    if test $last_status -ne 0
+        set_color e57a8a
+        echo -n " [$last_status]"
+    end
+    echo ""
+    set_color a78bfa
+    echo -n "❯ "
+    set_color normal
+end

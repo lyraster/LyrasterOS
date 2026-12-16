@@ -1,0 +1,127 @@
+# LyrasterOS Plymouth Theme — Optical Observatory (#0d0b15)
+
+Window.SetBackgroundTopColor(0.05098, 0.04314, 0.08235);
+Window.SetBackgroundBottomColor(0.05098, 0.04314, 0.08235);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+screen_x = Window.GetX();
+screen_y = Window.GetY();
+
+# Pre-rendered crisp PNG assets generated at image build time (single monogram + pure wordmark)
+monogram_img = Image("monogram.png");
+wordmark_img = Image("wordmark.png");
+
+monogram_sprite = Sprite(monogram_img);
+monogram_sprite.SetX(screen_x + (screen_w - monogram_img.GetWidth()) / 2);
+monogram_sprite.SetY(screen_y + (screen_h * 0.43) - (monogram_img.GetHeight() / 2));
+monogram_sprite.SetZ(10);
+monogram_sprite.SetOpacity(0.0);
+
+brand_sprite = Sprite(wordmark_img);
+brand_sprite.SetX(screen_x + (screen_w - wordmark_img.GetWidth()) / 2);
+brand_sprite.SetY(screen_y + (screen_h * 0.54) - (wordmark_img.GetHeight() / 2));
+brand_sprite.SetZ(10);
+brand_sprite.SetOpacity(0.0);
+
+# Subtle bottom violet (#a78bfa / #c4b5fd) progress hairline
+bar_max_w = Math.Int(screen_w * 0.22);
+if (bar_max_w < 160) bar_max_w = 160;
+if (bar_max_w > 320) bar_max_w = 320;
+bar_h = 2;
+bar_x = screen_x + (screen_w - bar_max_w) / 2;
+bar_y = screen_y + Math.Int(screen_h * 0.84);
+
+# Sample opaque violet pixel from monogram diamond (scaled for 96x96) for track & fill
+violet_chip = monogram_img.Crop(56, 42, 2, 2);
+track_img = violet_chip.Scale(bar_max_w, bar_h);
+track_sprite = Sprite(track_img);
+track_sprite.SetX(bar_x);
+track_sprite.SetY(bar_y);
+track_sprite.SetZ(5);
+track_sprite.SetOpacity(0.16);
+
+fill_sprite = Sprite(violet_chip);
+fill_sprite.SetX(bar_x);
+fill_sprite.SetY(bar_y);
+fill_sprite.SetZ(6);
+fill_sprite.SetOpacity(0.0);
+
+global.fade_tick = 0;
+global.fade_done = 0;
+global.boot_progress = 0.05;
+
+fun update_progress_bar(p) {
+  if (p < 0.02) p = 0.02;
+  if (p > 1.0) p = 1.0;
+  w = Math.Int(bar_max_w * p);
+  if (w < 2) w = 2;
+  fill_sprite.SetImage(violet_chip.Scale(w, bar_h));
+}
+
+fun refresh_callback() {
+  if (global.fade_done == 0) {
+    global.fade_tick = global.fade_tick + 1;
+    alpha = global.fade_tick / 28.0;
+    if (alpha >= 1.0) {
+      alpha = 1.0;
+      global.fade_done = 1;
+    }
+    monogram_sprite.SetOpacity(alpha);
+    brand_sprite.SetOpacity(alpha);
+    fill_sprite.SetOpacity(alpha * 0.90);
+    track_sprite.SetOpacity(alpha * 0.16);
+  }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun boot_progress_callback(duration, progress) {
+  global.boot_progress = progress;
+  update_progress_bar(progress);
+}
+Plymouth.SetBootProgressFunction(boot_progress_callback);
+
+# LUKS / password prompt fallback without requiring Pango in initramfs
+global.bullet_sprites = [];
+fun display_password_callback(prompt, bullets) {
+  for (i = 0; i < 32; i++) {
+    if (global.bullet_sprites[i]) {
+      global.bullet_sprites[i].SetOpacity(0.0);
+    }
+  }
+  if (bullets <= 0) return;
+  count = bullets;
+  if (count > 24) count = 24;
+  dot_size = 6;
+  spacing = 12;
+  total_w = count * spacing - (spacing - dot_size);
+  start_x = screen_x + (screen_w - total_w) / 2;
+  dot_y = screen_y + Math.Int(screen_h * 0.74);
+  for (i = 0; i < count; i++) {
+    if (!global.bullet_sprites[i]) {
+      global.bullet_sprites[i] = Sprite(violet_chip.Scale(dot_size, dot_size));
+      global.bullet_sprites[i].SetZ(12);
+    }
+    global.bullet_sprites[i].SetX(start_x + i * spacing);
+    global.bullet_sprites[i].SetY(dot_y);
+    global.bullet_sprites[i].SetOpacity(0.90);
+  }
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback() {
+  for (i = 0; i < 32; i++) {
+    if (global.bullet_sprites[i]) {
+      global.bullet_sprites[i].SetOpacity(0.0);
+    }
+  }
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+fun quit_callback() {
+  monogram_sprite.SetOpacity(0.0);
+  brand_sprite.SetOpacity(0.0);
+  fill_sprite.SetOpacity(0.0);
+  track_sprite.SetOpacity(0.0);
+}
+Plymouth.SetQuitFunction(quit_callback);

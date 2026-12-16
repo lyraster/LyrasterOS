@@ -1,0 +1,27 @@
+# Build outputs & disk images
+output/
+dist/
+artifacts/
+*.iso
+*.qcow2
+*.qcow2.zst
+SHA256SUMS
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Ensure hicolor app icons are never hidden by macOS global Icon? ignore rules
+!system_files/usr/share/icons/
+!system_files/usr/share/icons/**
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/

@@ -1,0 +1,61 @@
+/* LyrasterOS GTK3/GTK4 — Conservatory (Light) */
+
+@define-color window_bg_color #f6f3fa;
+@define-color window_fg_color #1e182b;
+@define-color view_bg_color #fcfafe;
+@define-color view_fg_color #1e182b;
+@define-color headerbar_bg_color #f6f3fa;
+@define-color headerbar_fg_color #1e182b;
+@define-color headerbar_border_color rgba(34, 26, 54, 0.13);
+@define-color headerbar_backdrop_color #f6f3fa;
+@define-color sidebar_bg_color #f6f3fa;
+@define-color sidebar_fg_color #4c4460;
+@define-color sidebar_backdrop_color #f6f3fa;
+@define-color sidebar_border_color rgba(34, 26, 54, 0.13);
+@define-color card_bg_color #fcfafe;
+@define-color card_fg_color #1e182b;
+@define-color popover_bg_color #fcfafe;
+@define-color popover_fg_color #1e182b;
+@define-color dialog_bg_color #fcfafe;
+@define-color dialog_fg_color #1e182b;
+@define-color accent_bg_color #6e4ec2;
+@define-color accent_fg_color #fcfafe;
+@define-color accent_color #482c8f;
+@define-color warning_color #bd8042;
+@define-color shade_color rgba(34, 26, 54, 0.08);
+
+window,
+.background {
+  background-color: @window_bg_color;
+  color: @window_fg_color;
+}
+
+headerbar {
+  background-color: @headerbar_bg_color;
+  border-bottom: 1px solid rgba(34, 26, 54, 0.13);
+  box-shadow: none;
+}
+
+.navigation-sidebar,
+placessidebar {
+  background-color: @sidebar_bg_color;
+  border-right: 1px solid rgba(34, 26, 54, 0.08);
+}
+
+.navigation-sidebar row:selected,
+placessidebar row:selected {
+  background-color: #ece6f5;
+  color: #482c8f;
+}
+
+selection,
+*:selected {
+  background-color: rgba(110, 78, 194, 0.22);
+  color: #1e182b;
+}
+
+popover > contents {
+  background-color: #fcfafe;
+  border: 1px solid rgba(34, 26, 54, 0.28);
+  border-radius: 12px;
+}

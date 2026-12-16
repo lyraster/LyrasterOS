@@ -1,0 +1,46 @@
+# LyrasterOS Zsh Configuration — Fast & Minimal
+
+export EDITOR="${EDITOR:-nvim}"
+export VISUAL="${VISUAL:-nvim}"
+export PAGER="${PAGER:-less}"
+
+# Activate Homebrew automatically if installed via Lyraster Curated
+if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+  eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+fi
+
+HISTFILE="${HOME}/.zsh_history"
+HISTSIZE=10000
+SAVEHIST=10000
+setopt APPEND_HISTORY
+setopt SHARE_HISTORY
+setopt HIST_IGNORE_DUPS
+setopt HIST_IGNORE_SPACE
+setopt HIST_REDUCE_BLANKS
+setopt AUTO_CD
+setopt INTERACTIVE_COMMENTS
+
+bindkey -e
+autoload -Uz compinit up-line-or-beginning-search down-line-or-beginning-search
+compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump"
+
+zle -N up-line-or-beginning-search
+zle -N down-line-or-beginning-search
+bindkey '^[[A' up-line-or-beginning-search
+bindkey '^[[B' down-line-or-beginning-search
+bindkey '^[[H' beginning-of-line
+bindkey '^[[F' end-of-line
+bindkey '^[[3~' delete-char
+
+# Optical Observatory / Conservatory friendly prompt
+setopt PROMPT_SUBST
+PROMPT=$'%F{141}◆%f %B%n%b%F{244}@%m · %f%F{179}%~%f\n%F{141}❯%f '
+RPROMPT='%F{244}%(?..exit %? )%f'
+
+alias ls='ls --color=auto'
+alias ll='ls -lah'
+alias la='ls -A'
+alias grep='grep --color=auto'
+alias vi='nvim'
+alias vim='nvim'
+alias ff='fastfetch'

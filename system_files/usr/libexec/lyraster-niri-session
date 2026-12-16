@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# LyrasterOS Niri session launcher: preserves system/user locale across greetd
+# VT1 login shells so Niri, Noctalia, portals, and apps inherit /etc/locale.conf.
+set -euo pipefail
+
+# Match niri-session's login-shell initialization first so /etc/profile.d/* loads,
+# then re-apply /etc/locale.conf below (Fedora's /etc/profile.d/lang.sh downgrades
+# CJK/RTL locales to en_US.UTF-8 when invoked on /dev/tty1 with TERM=linux).
+if [ "${1:-}" != "-l" ] && [ -n "${SHELL:-}" ] && grep -qxF "$SHELL" /etc/shells 2>/dev/null; then
+  case "$SHELL" in
+    *false|*nologin) ;;
+    *)
+      if [ "$#" -gt 0 ]; then
+        exec bash -c 'exec -l "$1" -c "$2"' _ "$SHELL" "$(printf '%q ' "$0" -l "$@")"
+      else
+        exec bash -c 'exec -l "$1" -c "$2"' _ "$SHELL" "$(printf '%q ' "$0" -l)"
+      fi
+      ;;
+  esac
+fi
+
+if [ "${1:-}" = "-l" ]; then
+  shift
+fi
+
+XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+
+load_locale_file() {
+  local file="$1"
+  local line key val
+  [ -r "$file" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    # Strip leading/trailing whitespace and skip comments/empty lines
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [ -z "$line" ] && continue
+    case "$line" in
+      \#*) continue ;;
+    esac
+
+    # Support optional leading 'export '
+    case "$line" in
+      export\ *)
+        line="${line#export }"
+        line="${line#"${line%%[![:space:]]*}"}"
+        ;;
+    esac
+
+    case "$line" in
+      *=*)
+        key="${line%%=*}"
+        val="${line#*=}"
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    # Strip surrounding matching single or double quotes
+    if [[ "$val" == \"*\" && "${#val}" -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    elif [[ "$val" == \'*\' && "${#val}" -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+
+    case "$key" in
+      LANG|LANGUAGE|LC_ALL|LC_CTYPE|LC_NUMERIC|LC_TIME|LC_COLLATE|LC_MONETARY|LC_MESSAGES|LC_PAPER|LC_NAME|LC_ADDRESS|LC_TELEPHONE|LC_MEASUREMENT|LC_IDENTIFICATION)
+        if [ -n "$val" ]; then
+          export "${key}=${val}"
+        fi
+        ;;
+    esac
+  done < "$file"
+}
+
+load_locale_file "/etc/locale.conf"
+load_locale_file "${XDG_CONF}/locale.conf"
+load_locale_file "${HOME}/.i18n"
+
+LOCALE_KEYS=(
+  LANG
+  LANGUAGE
+  LC_ALL
+  LC_CTYPE
+  LC_NUMERIC
+  LC_TIME
+  LC_COLLATE
+  LC_MONETARY
+  LC_MESSAGES
+  LC_PAPER
+  LC_NAME
+  LC_ADDRESS
+  LC_TELEPHONE
+  LC_MEASUREMENT
+  LC_IDENTIFICATION
+)
+
+LOCALE_VARS=()
+for key in "${LOCALE_KEYS[@]}"; do
+  if [ -n "${!key:-}" ]; then
+    LOCALE_VARS+=("$key")
+  fi
+done
+
+if [ "${#LOCALE_VARS[@]}" -gt 0 ]; then
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user import-environment "${LOCALE_VARS[@]}" >/dev/null 2>&1 || true
+  fi
+  if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    dbus-update-activation-environment --systemd "${LOCALE_VARS[@]}" >/dev/null 2>&1 || true
+  fi
+fi
+
+# Initialize a passwordless default keyring on first-boot autologin so
+# gnome-keyring-daemon never interrupts the desktop with a "Choose password for
+# new keyring" prompt (skipped if any default or login keyring already exists).
+KEYRING_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/keyrings"
+if [ ! -e "${KEYRING_DIR}/default" ] && [ ! -e "${KEYRING_DIR}/Default_keyring.keyring" ] && [ ! -e "${KEYRING_DIR}/login.keyring" ]; then
+  mkdir -p "${KEYRING_DIR}"
+  chmod 700 "${KEYRING_DIR}"
+  printf 'Default_keyring\n' > "${KEYRING_DIR}/default"
+  cat > "${KEYRING_DIR}/Default_keyring.keyring" <<'EOF'
+[keyring]
+display-name=Default keyring
+ctime=0
+mtime=0
+lock-on-idle=false
+lock-after=false
+EOF
+  chmod 600 "${KEYRING_DIR}/default" "${KEYRING_DIR}/Default_keyring.keyring"
+fi
+
+# Pass -l so niri-session does not re-exec a login shell and let lang.sh
+# overwrite LANG on /dev/tty1.
+if [ "$#" -gt 0 ]; then
+  exec /usr/bin/niri-session -l "$@"
+else
+  exec /usr/bin/niri-session -l
+fi

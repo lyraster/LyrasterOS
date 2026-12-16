@@ -1,0 +1,8 @@
+// LyrasterOS User Niri Configuration
+// System defaults and active theme are included below.
+
+include "/usr/share/lyraster/niri/base.kdl"
+include optional=true "../lyraster/niri-theme.kdl"
+
+// ── User Overrides ───────────────────────────────────────────────
+// Add custom outputs, binds, or window-rules below.

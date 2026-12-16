@@ -1,0 +1,65 @@
+// LyrasterOS Fastfetch Configuration
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/lyraster/branding/logo.ascii",
+    "color": {
+      "1": "38;2;196;181;253"
+    },
+    "padding": {
+      "top": 1,
+      "left": 1,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": " · ",
+    "disableLinewrap": true,
+    "color": {
+      "keys": "38;2;167;139;250",
+      "title": "38;2;226;168;107"
+    }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    {
+      "type": "custom",
+      "key": "Version",
+      "format": "LYR-01 Arpeggio"
+    },
+    "host",
+    "kernel",
+    "uptime",
+    "packages",
+    {
+      "type": "wm",
+      "key": "WM"
+    },
+    "shell",
+    "terminal",
+    {
+      "type": "command",
+      "key": "Theme",
+      "text": "t=$(cat ~/.config/lyraster/theme 2>/dev/null || echo observatory); [ \"$t\" = conservatory ] && echo 'Conservatory (Light)' || echo 'Observatory (Dark)'"
+    },
+    "cpu",
+    "gpu",
+    {
+      "type": "memory",
+      "key": "Mem"
+    },
+    {
+      "type": "disk",
+      "key": "Disk",
+      "folders": "/var"
+    },
+    "break",
+    {
+      "type": "colors",
+      "symbol": "diamond"
+    }
+  ]
+}

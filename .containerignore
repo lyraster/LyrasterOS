@@ -1,0 +1,14 @@
+.DS_Store
+**/.DS_Store
+.git/
+output/
+dist/
+artifacts/
+tests/
+*.iso
+*.qcow2
+*.qcow2.zst
+SHA256SUMS
+__pycache__/
+**/__pycache__/
+*.pyc

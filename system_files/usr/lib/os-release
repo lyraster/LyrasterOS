@@ -1,0 +1,17 @@
+NAME="LyrasterOS"
+VERSION="LYR-01 Arpeggio"
+RELEASE_TYPE=stable
+ID=fedora
+VERSION_ID=44
+VERSION_CODENAME="Arpeggio"
+PRETTY_NAME="LyrasterOS"
+VARIANT="LYR-01 Arpeggio"
+VARIANT_ID=lyraster
+IMAGE_ID="lyrasteros"
+IMAGE_VERSION="LYR-01"
+ANSI_COLOR="38;2;167;139;250"
+LOGO=lyraster
+HOME_URL="https://lyraster.com"
+DOCUMENTATION_URL="https://github.com/lyraster/LyrasterOS"
+SUPPORT_URL="https://github.com/lyraster/LyrasterOS/issues"
+BUG_REPORT_URL="https://github.com/lyraster/LyrasterOS/issues"

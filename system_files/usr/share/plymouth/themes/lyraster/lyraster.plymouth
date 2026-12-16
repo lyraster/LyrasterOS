@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Lyraster
+Description=LyrasterOS LYR-01 Arpeggio optical observatory boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lyraster
+ScriptFile=/usr/share/plymouth/themes/lyraster/lyraster.script

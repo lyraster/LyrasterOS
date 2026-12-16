@@ -1,0 +1,14 @@
+// LyrasterOS Niri Theme — Observatory (Dark)
+// Intentionally omits background-color so the Noctalia wallpaper layer remains visible.
+
+layout {
+    focus-ring {
+        active-gradient from="#a78bfa" to="#e2a86b" angle=135
+        inactive-color "#d6c7f524"
+    }
+
+    border {
+        active-color "#d6c7f547"
+        inactive-color "#d6c7f514"
+    }
+}

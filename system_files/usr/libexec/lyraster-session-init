@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CURRENT_USER="${USER:-$(id -un)}"
+XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+CONFIG_DIR="${XDG_CONF}/lyraster"
+GTK3_DIR="${XDG_CONF}/gtk-3.0"
+GTK4_DIR="${XDG_CONF}/gtk-4.0"
+NOCTALIA_DIR="${XDG_CONF}/noctalia"
+NOCTALIA_PALETTES_DIR="${NOCTALIA_DIR}/palettes"
+FCITX5_DIR="${XDG_CONF}/fcitx5"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+
+NOCTALIA_XDG_DIR="/etc/xdg/noctalia"
+SKEL_DIR="/etc/skel"
+
+load_locale_file() {
+  local file="$1"
+  local line key val
+  [ -r "$file" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [ -z "$line" ] && continue
+    case "$line" in
+      \#*) continue ;;
+    esac
+
+    case "$line" in
+      export\ *)
+        line="${line#export }"
+        line="${line#"${line%%[![:space:]]*}"}"
+        ;;
+    esac
+
+    case "$line" in
+      *=*)
+        key="${line%%=*}"
+        val="${line#*=}"
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    if [[ "$val" == \"*\" && "${#val}" -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    elif [[ "$val" == \'*\' && "${#val}" -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+
+    case "$key" in
+      LANG|LANGUAGE|LC_ALL|LC_CTYPE|LC_NUMERIC|LC_TIME|LC_COLLATE|LC_MONETARY|LC_MESSAGES|LC_PAPER|LC_NAME|LC_ADDRESS|LC_TELEPHONE|LC_MEASUREMENT|LC_IDENTIFICATION)
+        if [ -n "$val" ]; then
+          export "${key}=${val}"
+        fi
+        ;;
+    esac
+  done < "$file"
+}
+
+load_locale_file "/etc/locale.conf"
+load_locale_file "${XDG_CONF}/locale.conf"
+load_locale_file "${HOME}/.i18n"
+
+LOCALE_VARS=()
+for key in LANG LANGUAGE LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIFICATION; do
+  if [ -n "${!key:-}" ]; then
+    LOCALE_VARS+=("$key")
+  fi
+done
+
+if [ "${#LOCALE_VARS[@]}" -gt 0 ]; then
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user import-environment "${LOCALE_VARS[@]}" >/dev/null 2>&1 || true
+  fi
+  if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    dbus-update-activation-environment --systemd "${LOCALE_VARS[@]}" >/dev/null 2>&1 || true
+  fi
+fi
+
+mkdir -p \
+  "$CONFIG_DIR" \
+  "$GTK3_DIR" \
+  "$GTK4_DIR" \
+  "$NOCTALIA_PALETTES_DIR" \
+  "${FCITX5_DIR}/conf" \
+  "$HOME/Pictures/Screenshots"
+
+THEME_FILE="${CONFIG_DIR}/theme"
+AUDIO_FILE="${CONFIG_DIR}/audio"
+
+if [ ! -f "$THEME_FILE" ]; then
+  printf 'observatory\n' > "$THEME_FILE"
+fi
+
+MODE="$(tr -d '[:space:]' < "$THEME_FILE")"
+if [ "$MODE" != "observatory" ] && [ "$MODE" != "conservatory" ]; then
+  MODE="observatory"
+  printf '%s\n' "$MODE" > "$THEME_FILE"
+fi
+
+if [ ! -f "$AUDIO_FILE" ]; then
+  printf 'on\n' > "$AUDIO_FILE"
+fi
+
+AUDIO_STATE="$(tr -d '[:space:]' < "$AUDIO_FILE")"
+if [ "$AUDIO_STATE" != "on" ] && [ "$AUDIO_STATE" != "off" ]; then
+  AUDIO_STATE="on"
+  printf '%s\n' "$AUDIO_STATE" > "$AUDIO_FILE"
+fi
+
+if [ ! -e "${NOCTALIA_DIR}/config.toml" ] && [ -f "${NOCTALIA_XDG_DIR}/config.toml" ]; then
+  cp "${NOCTALIA_XDG_DIR}/config.toml" "${NOCTALIA_DIR}/config.toml"
+fi
+
+if [ ! -e "${NOCTALIA_PALETTES_DIR}/Lyraster.json" ] && [ -f "${NOCTALIA_XDG_DIR}/palettes/Lyraster.json" ]; then
+  cp "${NOCTALIA_XDG_DIR}/palettes/Lyraster.json" "${NOCTALIA_PALETTES_DIR}/Lyraster.json"
+fi
+
+if [ ! -e "${FCITX5_DIR}/profile" ] && [ -f "${SKEL_DIR}/.config/fcitx5/profile" ]; then
+  cp "${SKEL_DIR}/.config/fcitx5/profile" "${FCITX5_DIR}/profile"
+fi
+
+if [ ! -e "${FCITX5_DIR}/conf/pinyin.conf" ] && [ -f "${SKEL_DIR}/.config/fcitx5/conf/pinyin.conf" ]; then
+  cp "${SKEL_DIR}/.config/fcitx5/conf/pinyin.conf" "${FCITX5_DIR}/conf/pinyin.conf"
+fi
+
+if command -v lyraster >/dev/null 2>&1; then
+  lyraster theme "$MODE" --no-noctalia >/dev/null 2>&1 || true
+fi
+
+if [ -x /usr/libexec/polkit-mate-authentication-agent-1 ]; then
+  if ! pgrep -u "$CURRENT_USER" -f polkit-mate-authentication-agent-1 >/dev/null 2>&1; then
+    /usr/libexec/polkit-mate-authentication-agent-1 >/dev/null 2>&1 &
+  fi
+fi
+
+if command -v fcitx5 >/dev/null 2>&1; then
+  if ! pgrep -u "$CURRENT_USER" -x fcitx5 >/dev/null 2>&1; then
+    fcitx5 -d >/dev/null 2>&1 &
+  fi
+fi
+
+if command -v noctalia >/dev/null 2>&1; then
+  if ! pgrep -u "$CURRENT_USER" -x noctalia >/dev/null 2>&1; then
+    noctalia >"${RUNTIME_DIR}/lyraster-noctalia.log" 2>&1 &
+  fi
+fi
+
+ARPEGGIO_WAV="/usr/share/lyraster/audio/arpeggio.wav"
+PLAYED_MARKER="${RUNTIME_DIR}/lyraster-arpeggio-played"
+
+if [ "$AUDIO_STATE" = "on" ] && [ -f "$ARPEGGIO_WAV" ] && [ ! -e "$PLAYED_MARKER" ]; then
+  (
+    i=0
+    while [ "$i" -lt 15 ]; do
+      if command -v wpctl >/dev/null 2>&1 && wpctl status 2>/dev/null | grep -qE 'Sinks:|Audio'; then
+        if wpctl inspect @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+          break
+        fi
+      elif command -v pw-cli >/dev/null 2>&1 && pw-cli ls Node 2>/dev/null | grep -q 'Audio/Sink'; then
+        break
+      fi
+      sleep 0.2
+      i=$((i + 1))
+    done
+
+    : > "$PLAYED_MARKER"
+    if command -v pw-play >/dev/null 2>&1; then
+      pw-play "$ARPEGGIO_WAV" >/dev/null 2>&1 || true
+    elif command -v paplay >/dev/null 2>&1; then
+      paplay "$ARPEGGIO_WAV" >/dev/null 2>&1 || true
+    elif command -v aplay >/dev/null 2>&1; then
+      aplay -q "$ARPEGGIO_WAV" >/dev/null 2>&1 || true
+    fi
+  ) &
+fi
