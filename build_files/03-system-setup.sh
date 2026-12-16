@@ -27,13 +27,10 @@ else
     printf 'SHELL=/usr/bin/zsh\n' > /etc/default/useradd
 fi
 
-# Bundle verified Flathub repo descriptor in immutable /usr so lyraster-session-init
+# Verify vendored Flathub repo descriptor in immutable /usr so lyraster-session-init
 # seeds a single unified --user Flathub remote offline without touching /var/lib/flatpak
 # or creating a conflicting system-wide remote in /etc/flatpak/remotes.d.
-mkdir -p /usr/share/lyraster
-curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-    "${FLATHUB_REPO_URL}" \
-    -o /usr/share/lyraster/flathub.flatpakrepo
+test -f /usr/share/lyraster/flathub.flatpakrepo
 printf '%s  %s\n' "${FLATHUB_REPO_SHA256}" /usr/share/lyraster/flathub.flatpakrepo | sha256sum -c -
 rm -f /etc/flatpak/remotes.d/flathub.flatpakrepo
 

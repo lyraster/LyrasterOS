@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import dataclasses
+import hashlib
 import json
 import os
 import py_compile
@@ -279,6 +280,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/usr/bin/lyraster-curated",
         "system_files/usr/bin/lyraster-about",
         "system_files/usr/share/lyraster/curated-apps.json",
+        "system_files/usr/share/lyraster/flathub.flatpakrepo",
         "system_files/usr/share/applications/com.lyraster.Curated.desktop",
         "system_files/usr/lib64/firefox/distribution/policies.json",
         "system_files/etc/fonts/local.conf",
@@ -745,6 +747,12 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "%anaconda" not in ks_contents, (
             "bib/iso.toml must NOT use legacy %anaconda section (removed in Fedora 44 pykickstart)"
         )
+        assert "%post --erroronfail" not in ks_contents and "%post" in ks_contents, (
+            "bib/iso.toml kickstart must use %post (not %post --erroronfail)"
+        )
+        assert "restorecon /etc/fstab" in ks_contents, (
+            "bib/iso.toml %post must restorecon /etc/fstab after rewriting it"
+        )
         rebrand_txt = v.read_text("scripts/rebrand-iso.sh")
         assert "etc/security/pwquality.conf" in rebrand_txt, (
             "scripts/rebrand-iso.sh must relax etc/security/pwquality.conf inside product.img"
@@ -969,7 +977,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             and "GLib.markup_escape_text" in curated_py
             and "_FLATPAK_LOCK" in curated_py
             and "HOMEBREW_INSTALL_SHA256" in curated_py
-        ), "lyraster-curated missing Adw, markup escaping, Flatpak lock, or pinned Homebrew SHA-256"
+            and 'env["HOMEBREW_NO_SUDO"] = "1"' in curated_py
+        ), "lyraster-curated missing Adw, markup escaping, Flatpak lock, pinned Homebrew SHA-256, or HOMEBREW_NO_SUDO=1"
         curated_desktop = v.read_text("system_files/usr/share/applications/com.lyraster.Curated.desktop")
         assert (
             "Lyraster 精选" in curated_desktop
@@ -983,9 +992,13 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         )
 
         about_py = v.read_text("system_files/usr/bin/lyraster-about")
-        assert "Adw" in about_py and "GPL-3.0-or-later" in about_py and "--text" in about_py, (
-            "lyraster-about must use Adw, carry GPL-3.0-or-later, and support --text"
-        )
+        assert (
+            "Adw" in about_py
+            and "GPL-3.0-or-later" in about_py
+            and "--text" in about_py
+            and "All Rights Reserved" in about_py
+            and "保留所有权利" in about_py
+        ), "lyraster-about must use Adw, carry GPL-3.0-or-later, support --text, and show layered bilingual license"
         assert not v.p("system_files/usr/share/applications/com.lyraster.About.desktop").exists(), (
             "com.lyraster.About.desktop must NOT exist (About is accessed inside Lyraster Curated and via CLI)"
         )
@@ -1008,7 +1021,10 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "plymouth-set-default-theme lyraster" in p3, "03-system-setup.sh must set plymouth theme lyraster"
         assert "--no-hostonly" in p3 and "dracut" in p3, "03-system-setup.sh must regenerate initramfs with dracut --no-hostonly"
         assert "/usr/share/lyraster/flathub.flatpakrepo" in p3 and "sha256sum -c" in p3, (
-            "03-system-setup.sh must bundle SHA-256 verified /usr/share/lyraster/flathub.flatpakrepo for unified --user Flathub"
+            "03-system-setup.sh must verify vendored /usr/share/lyraster/flathub.flatpakrepo with sha256sum -c"
+        )
+        assert "curl" not in p3, (
+            "03-system-setup.sh must verify the vendored flathub.flatpakrepo offline (no curl at build time)"
         )
         assert "flatpak remote-add" not in p3, (
             "03-system-setup.sh must NOT run flatpak remote-add (violates bootc lint /var hygiene)"
@@ -1034,6 +1050,14 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             assert re.search(rf'^{key}="[0-9a-f]{{64}}"$', sources_env, re.MULTILINE), (
                 f"build_files/sources.env missing valid 64-hex SHA-256 for {key}"
             )
+        m_flathub = re.search(r'^FLATHUB_REPO_SHA256="([0-9a-f]{64})"$', sources_env, re.MULTILINE)
+        assert m_flathub is not None
+        actual_flathub_sha = hashlib.sha256(
+            v.p("system_files/usr/share/lyraster/flathub.flatpakrepo").read_bytes()
+        ).hexdigest()
+        assert actual_flathub_sha == m_flathub.group(1), (
+            f"vendored flathub.flatpakrepo SHA-256 mismatch: {actual_flathub_sha} != {m_flathub.group(1)}"
+        )
 
         p5 = v.read_text("build_files/05-clash-verge.sh")
         for needle in (
@@ -1327,6 +1351,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "lyraster-desktop.target" in sinit and "sync_managed_config" in sinit, (
             "lyraster-session-init must supervise daemons via lyraster-desktop.target and sync Noctalia templates safely"
         )
+        assert "running|degraded|starting" in sinit, (
+            "lyraster-session-init must accept running|degraded|starting from systemctl --user is-system-running"
+        )
+        for imp_var in ("WAYLAND_DISPLAY", "LANG", "LC_ALL", "QT_IM_MODULES", "XMODIFIERS", "SDL_IM_MODULE"):
+            assert imp_var in sinit, f"lyraster-session-init must import {imp_var} into systemd user environment"
         assert 'RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"' not in sinit, (
             "lyraster-session-init must not fall back to predictable /tmp filenames when XDG_RUNTIME_DIR is unset"
         )
@@ -1396,8 +1425,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         ), "greetd drop-in must order After=plymouth-quit, lyraster-os-release-sync, and lyraster-firstboot-autologin"
 
         tmpf = v.read_text("system_files/usr/lib/tmpfiles.d/lyraster.conf")
-        assert "/var/lib/lyraster" in tmpf and "/var/home/linuxbrew/.linuxbrew" in tmpf, (
-            "tmpfiles.d/lyraster.conf must declare /var/lib/lyraster and /var/home/linuxbrew/.linuxbrew"
+        assert "/var/lib/lyraster" in tmpf and "/var/home/linuxbrew" in tmpf, (
+            "tmpfiles.d/lyraster.conf must declare /var/lib/lyraster and /var/home/linuxbrew"
+        )
+        assert "/var/home/linuxbrew/.linuxbrew" not in tmpf, (
+            "tmpfiles.d/lyraster.conf must NOT pre-create root-owned /var/home/linuxbrew/.linuxbrew"
         )
         assert "/var/roothome/.bashrc" in tmpf, (
             "tmpfiles.d/lyraster.conf must seed /var/roothome/.bashrc so non-login root su sources /etc/profile.d/"

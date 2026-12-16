@@ -419,19 +419,25 @@ exit 0
             self.assertEqual(run_cli("audio", "off").returncode, 0)
             self.assertEqual(run_cli("audio", "status").stdout.strip(), "off")
 
-            # 6. dev-shell preserves palettes/ and respects --force
+            # 6. dev-shell preserves palettes/, respects --force, and records noctalia-config.sha256
             pal_dir = xdg / "noctalia/palettes"
             pal_dir.mkdir(parents=True)
             (pal_dir / "Lyraster.json").write_text('{"custom": true}\n', encoding="utf-8")
             self.assertEqual(run_cli("dev-shell").returncode, 0)
             self.assertTrue((xdg / "noctalia/config.toml").is_file())
             self.assertEqual((pal_dir / "Lyraster.json").read_text(encoding="utf-8"), '{"custom": true}\n')
+            expected_sha = hashlib.sha256((xdg / "noctalia/config.toml").read_bytes()).hexdigest()
+            sha_file = xdg / "lyraster/noctalia-config.sha256"
+            self.assertTrue(sha_file.is_file(), "dev-shell must record noctalia-config.sha256")
+            self.assertEqual(sha_file.read_text(encoding="utf-8").strip(), expected_sha)
 
             (xdg / "noctalia/config.toml").write_text("# user edit\n", encoding="utf-8")
+            sha_file.write_text("stalehash\n", encoding="utf-8")
             self.assertEqual(run_cli("dev-shell").returncode, 0)
             self.assertEqual((xdg / "noctalia/config.toml").read_text(encoding="utf-8"), "# user edit\n")
             self.assertEqual(run_cli("dev-shell", "--force").returncode, 0)
             self.assertIn('custom_palette = "Lyraster"', (xdg / "noctalia/config.toml").read_text(encoding="utf-8"))
+            self.assertEqual(sha_file.read_text(encoding="utf-8").strip(), expected_sha)
 
     def test_firstboot_autologin_fstab_cleanup_and_zsh_sandbox(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -747,12 +753,14 @@ exit 0
         self.assertIn("LyrasterOS", res_en.stdout)
         self.assertIn("LYR-01 Arpeggio", res_en.stdout)
         self.assertIn("GNU GPL v3.0", res_en.stdout)
+        self.assertIn("All Rights Reserved", res_en.stdout)
 
         env_zh = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "zh_CN.UTF-8"}
         res_zh = subprocess.run([sys.executable, str(about_bin), "--text"], env=env_zh, capture_output=True, text=True, check=False)
         self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
         self.assertIn("操作系统：LyrasterOS", res_zh.stdout)
         self.assertIn("版本：LYR-01 Arpeggio", res_zh.stdout)
+        self.assertIn("保留所有权利", res_zh.stdout)
 
         env_curated = dict(env_en)
         env_curated["LYRASTER_CURATED_CATALOG"] = str(catalog)
@@ -769,6 +777,129 @@ exit 0
             "resources", "warehouse", "flatseal", "localsend", "homebrew", "boxbuddy", "vscodium",
         ):
             self.assertIn(f"  {app_id} ", res_list.stdout)
+
+    def test_session_init_systemd_user_accepts_starting_and_degraded(self) -> None:
+        """lyraster-session-init must use lyraster-desktop.target when is-system-running returns starting/degraded (exit 1)."""
+        for state in ("starting", "degraded"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                home = root / "home"
+                bindir = root / "bin"
+                runtime_dir = root / "runtime"
+                log_file = root / "sys.log"
+                home.mkdir(parents=True)
+                bindir.mkdir(parents=True)
+                runtime_dir.mkdir(parents=True)
+
+                make_stub(bindir / "lyraster", "exit 0\n")
+                make_stub(bindir / "fcitx5", f'echo "direct-fcitx5" >> "{log_file}"\n')
+                make_stub(bindir / "noctalia", f'echo "direct-noctalia" >> "{log_file}"\n')
+                make_stub(bindir / "pgrep", "exit 1\n")
+                make_stub(
+                    bindir / "systemctl",
+                    f'''echo "systemctl $*" >> "{log_file}"
+if [ "${{1:-}}" = "--user" ] && [ "${{2:-}}" = "is-system-running" ]; then
+  echo "{state}"
+  exit 1
+fi
+exit 0
+''',
+                )
+
+                sinit = REPO_ROOT / "system_files/usr/libexec/lyraster-session-init"
+                env = {
+                    "HOME": str(home),
+                    "PATH": f"{bindir}:/usr/bin:/bin",
+                    "XDG_RUNTIME_DIR": str(runtime_dir),
+                    "WAYLAND_DISPLAY": "wayland-1",
+                    "LANG": "zh_CN.UTF-8",
+                    "QT_IM_MODULES": "wayland;fcitx",
+                }
+                res = subprocess.run(["bash", str(sinit)], env=env, capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                calls = log_file.read_text(encoding="utf-8")
+                self.assertIn("systemctl --user start --no-block lyraster-desktop.target", calls)
+                self.assertIn("systemctl --user import-environment", calls)
+                self.assertIn("LANG", calls)
+                self.assertIn("QT_IM_MODULES", calls)
+                self.assertNotIn("direct-noctalia", calls)
+                self.assertNotIn("direct-fcitx5", calls)
+
+    def test_lyraster_curated_rootless_homebrew_hardening(self) -> None:
+        """lyraster-curated sets HOMEBREW_NO_SUDO=1, checks parent writability, and removes empty mismatched-owner .linuxbrew."""
+        import importlib.machinery
+        import importlib.util
+        from unittest import mock
+
+        curated_path = REPO_ROOT / "system_files/usr/bin/lyraster-curated"
+        loader = importlib.machinery.SourceFileLoader("lyraster_curated_hardening", str(curated_path))
+        spec = importlib.util.spec_from_loader("lyraster_curated_hardening", loader)
+        assert spec is not None
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            bindir = root / "bin"
+            bindir.mkdir(parents=True)
+            env_log = root / "brew_env.log"
+
+            payload = b"#!/usr/bin/env bash\nprintf 'NO_SUDO=%s NONINT=%s\\n' \"${HOMEBREW_NO_SUDO:-}\" \"${NONINTERACTIVE:-}\" > \"" + str(env_log).encode() + b"\"\n"
+            payload_sha = hashlib.sha256(payload).hexdigest()
+            payload_file = root / "fake_install.sh"
+            payload_file.write_bytes(payload)
+
+            make_stub(
+                bindir / "curl",
+                f'out=""\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 2; continue; fi\n  shift\ndone\ncp "{payload_file}" "$out"\nexit 0\n',
+            )
+
+            old_prefix = os.environ.get("LYRASTER_HOMEBREW_PREFIX")
+            old_path = os.environ.get("PATH", "")
+            old_sha = mod.HOMEBREW_INSTALL_SHA256
+            os.environ["PATH"] = f"{bindir}:/usr/bin:/bin"
+            mod.HOMEBREW_INSTALL_SHA256 = payload_sha
+            try:
+                # 1. Missing/non-existent parent fails cleanly before downloading
+                missing_brew = root / "missing_parent/.linuxbrew"
+                os.environ["LYRASTER_HOMEBREW_PREFIX"] = str(missing_brew)
+                ok_miss, err_miss = mod.run_app_action({"id": "homebrew", "kind": "homebrew", "ref": ""}, install=True)
+                self.assertFalse(ok_miss)
+                self.assertIn("no write permission", err_miss)
+
+                # 2. Empty mismatched-owner .linuxbrew is removed and installer receives HOMEBREW_NO_SUDO=1
+                brew_dir = root / "linuxbrew/.linuxbrew"
+                brew_dir.mkdir(parents=True)
+                os.environ["LYRASTER_HOMEBREW_PREFIX"] = str(brew_dir)
+
+                real_stat = Path.stat
+
+                class _FakeStat:
+                    def __init__(self, st: os.stat_result, uid: int) -> None:
+                        self._st = st
+                        self.st_uid = uid
+
+                    def __getattr__(self, name: str):
+                        return getattr(self._st, name)
+
+                def fake_stat(self_p: Path, *args, **kwargs):
+                    st = real_stat(self_p, *args, **kwargs)
+                    if self_p == brew_dir:
+                        return _FakeStat(st, os.geteuid() + 1)
+                    return st
+
+                with mock.patch.object(Path, "stat", fake_stat):
+                    ok_inst, err_inst = mod.run_app_action({"id": "homebrew", "kind": "homebrew", "ref": ""}, install=True)
+                self.assertTrue(ok_inst, f"rootless Homebrew install failed: {err_inst}")
+                self.assertFalse(brew_dir.exists(), "empty mismatched-owner .linuxbrew should have been removed before install")
+                self.assertIn("NO_SUDO=1 NONINT=1", env_log.read_text(encoding="utf-8"))
+            finally:
+                mod.HOMEBREW_INSTALL_SHA256 = old_sha
+                os.environ["PATH"] = old_path
+                if old_prefix is None:
+                    os.environ.pop("LYRASTER_HOMEBREW_PREFIX", None)
+                else:
+                    os.environ["LYRASTER_HOMEBREW_PREFIX"] = old_prefix
 
 
 if __name__ == "__main__":

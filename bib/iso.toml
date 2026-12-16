@@ -12,13 +12,14 @@ enable = [
 
 [customizations.installer.kickstart]
 contents = """
-%post --erroronfail
+%post
 # Remove Anaconda's redundant `/` entry from /etc/fstab at install time so
 # systemd-remount-fs.service succeeds cleanly on the very first boot.
 if [ -f /etc/fstab ]; then
   awk '!(NF >= 2 && $0 !~ /^[[:space:]]*#/ && $2 == "/")' /etc/fstab > /etc/fstab.lyraster.tmp
   mv -f /etc/fstab.lyraster.tmp /etc/fstab
   chmod 0644 /etc/fstab
+  restorecon /etc/fstab >/dev/null 2>&1 || true
 fi
 %end
 """

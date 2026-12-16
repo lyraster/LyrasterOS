@@ -203,13 +203,19 @@ fi
 # fall back to direct background launch in minimal/non-systemd environments.
 USE_SYSTEMD_USER=0
 if command -v systemctl >/dev/null 2>&1 \
-  && systemctl --user is-system-running >/dev/null 2>&1 \
   && systemctl --user cat lyraster-desktop.target >/dev/null 2>&1; then
-  USE_SYSTEMD_USER=1
+  case "$(systemctl --user is-system-running 2>/dev/null || true)" in
+    running|degraded|starting)
+      USE_SYSTEMD_USER=1
+      ;;
+  esac
 fi
 
 if [ "$USE_SYSTEMD_USER" -eq 1 ]; then
-  systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DISPLAY NIRI_SOCKET >/dev/null 2>&1 || true
+  systemctl --user import-environment \
+    WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DISPLAY NIRI_SOCKET \
+    LANG LC_ALL LC_CTYPE LC_MESSAGES LANGUAGE \
+    XMODIFIERS QT_IM_MODULES SDL_IM_MODULE >/dev/null 2>&1 || true
   systemctl --user start --no-block lyraster-desktop.target >/dev/null 2>&1 || true
 else
   if [ -x /usr/libexec/polkit-mate-authentication-agent-1 ]; then

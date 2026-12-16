@@ -48,7 +48,9 @@ _OS_RELEASE = _read_os_release()
 OS_NAME = _OS_RELEASE.get("NAME", "LyrasterOS")
 OS_VERSION = _OS_RELEASE.get("VERSION", "LYR-01 Arpeggio")
 DESKTOP_ENV = "Niri + Noctalia"
-LICENSE_TEXT = "GNU GPL v3.0"
+LICENSE_TEXT_EN = "GNU GPL v3.0 (Code) · Brand Assets All Rights Reserved"
+LICENSE_TEXT_ZH = "GNU GPL v3.0（代码）· 品牌资产保留所有权利"
+LICENSE_TEXT = LICENSE_TEXT_EN
 WEBSITE_URL = _OS_RELEASE.get("HOME_URL", "https://lyraster.com")
 GITHUB_URL = _OS_RELEASE.get("DOCUMENTATION_URL", "https://github.com/lyraster/LyrasterOS")
 
@@ -191,7 +193,7 @@ def collect_system_info(zh: bool = False) -> list[tuple[str, str, str]]:
             ("cpu", "处理器", cpu),
             ("memory", "内存", memory),
             ("disk", "存储空间", disk),
-            ("license", "开源许可", LICENSE_TEXT),
+            ("license", "开源许可", LICENSE_TEXT_ZH),
         ]
     return [
         ("os", "OS", OS_NAME),
@@ -202,7 +204,7 @@ def collect_system_info(zh: bool = False) -> list[tuple[str, str, str]]:
         ("cpu", "CPU", cpu),
         ("memory", "Memory", memory),
         ("disk", "Disk", disk),
-        ("license", "License", LICENSE_TEXT),
+        ("license", "License", LICENSE_TEXT_EN),
     ]
 
 

@@ -170,10 +170,27 @@ def run_app_action(app: dict[str, Any], install: bool) -> tuple[bool, str]:
         if install:
             if not shutil.which("curl"):
                 return False, "curl is not installed"
-            if brew_dir.exists() and not os.access(brew_dir, os.W_OK):
-                return False, f"no write permission to {brew_dir} (wheel group membership required)"
+            # Upgrade resilience: remove an empty pre-created directory owned by another user
+            # (e.g. from an earlier tmpfiles.d root:wheel entry) so Homebrew creates it owned by us.
+            if brew_dir.exists() and brew_dir.is_dir() and not brew_dir.is_symlink():
+                try:
+                    if (
+                        brew_dir.stat().st_uid != os.geteuid()
+                        and not any(brew_dir.iterdir())
+                        and os.access(brew_dir.parent, os.W_OK)
+                    ):
+                        brew_dir.rmdir()
+                except OSError:
+                    pass
+            if brew_dir.exists():
+                if not os.access(brew_dir, os.W_OK):
+                    return False, f"no write permission to {brew_dir} (wheel group membership required)"
+            else:
+                if not brew_dir.parent.exists() or not os.access(brew_dir.parent, os.W_OK):
+                    return False, f"no write permission to {brew_dir.parent} (wheel group membership required)"
             env = os.environ.copy()
             env["NONINTERACTIVE"] = "1"
+            env["HOMEBREW_NO_SUDO"] = "1"
             with tempfile.TemporaryDirectory(prefix="lyraster-brew-") as tmpdir:
                 installer = Path(tmpdir) / "install.sh"
                 dl = subprocess.run(
