@@ -365,6 +365,7 @@ exit 0
                 "HOME": str(home),
                 "XDG_CONFIG_HOME": str(xdg),
                 "PATH": f"{bindir}:/usr/bin:/bin",
+                "LYRASTER_OS_RELEASE_FILE": str(share / "os-release"),
             }
 
             def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -747,7 +748,13 @@ exit 0
         curated_bin = REPO_ROOT / "system_files/usr/bin/lyraster-curated"
         catalog = REPO_ROOT / "system_files/usr/share/lyraster/curated-apps.json"
 
-        env_en = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"}
+        os_release_file = str(REPO_ROOT / "system_files/usr/share/lyraster/os-release")
+        env_en = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "LC_ALL": "C.UTF-8",
+            "LANG": "C.UTF-8",
+            "LYRASTER_OS_RELEASE_FILE": os_release_file,
+        }
         res_en = subprocess.run([sys.executable, str(about_bin), "--text"], env=env_en, capture_output=True, text=True, check=False)
         self.assertEqual(res_en.returncode, 0, res_en.stderr)
         self.assertIn("LyrasterOS", res_en.stdout)
@@ -755,7 +762,12 @@ exit 0
         self.assertIn("GNU GPL v3.0", res_en.stdout)
         self.assertIn("All Rights Reserved", res_en.stdout)
 
-        env_zh = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_MESSAGES": "zh_CN.UTF-8", "LANG": "zh_CN.UTF-8"}
+        env_zh = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "LC_MESSAGES": "zh_CN.UTF-8",
+            "LANG": "zh_CN.UTF-8",
+            "LYRASTER_OS_RELEASE_FILE": os_release_file,
+        }
         res_zh = subprocess.run([sys.executable, str(about_bin), "--text"], env=env_zh, capture_output=True, text=True, check=False)
         self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
         self.assertIn("操作系统：LyrasterOS", res_zh.stdout)
