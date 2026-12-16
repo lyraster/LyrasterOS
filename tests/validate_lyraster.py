@@ -229,6 +229,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         ".containerignore",
         "Containerfile",
         "README.md",
+        "docs/arpeggio.md",
         "LICENSE",
         "ASSETS-LICENSE.md",
         "build_files/01-packages.sh",
@@ -360,6 +361,23 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         )
 
         readme = v.read_text("README.md")
+        first_line = readme.splitlines()[0].strip() if readme.splitlines() else ""
+        assert first_line == "# LyrasterOS", f"README.md H1 must be '# LyrasterOS', got {first_line!r}"
+        for needle in (
+            "LyrasterOS",
+            "LYR-01 Arpeggio",
+            "LYR-EX Amaryllis",
+            "docs/arpeggio.md",
+            "extra/amaryllis/README.md",
+            "lyraster update",
+        ):
+            assert needle in readme, f"README.md missing expected documentation term: {needle!r}"
+        assert "GPLv3" in readme or "GPL-3.0" in readme, "README.md must reference GPLv3 / GPL-3.0"
+        assert "ASSETS-LICENSE.md" in readme and "All Rights Reserved" in readme, (
+            "README.md must reference ASSETS-LICENSE.md and All Rights Reserved for brand/visual assets"
+        )
+
+        arpeggio_doc = v.read_text("docs/arpeggio.md")
         for needle in (
             "LyrasterOS",
             "LYR-01",
@@ -371,11 +389,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "lyraster update",
             "lyraster dev-shell",
         ):
-            assert needle in readme, f"README.md missing expected documentation term: {needle!r}"
-        assert "GPLv3" in readme or "GPL-3.0" in readme, "README.md must reference GPLv3 / GPL-3.0"
-        assert "ASSETS-LICENSE.md" in readme and "All Rights Reserved" in readme, (
-            "README.md must reference ASSETS-LICENSE.md and All Rights Reserved for brand/visual assets"
-        )
+            assert needle in arpeggio_doc, f"docs/arpeggio.md missing expected documentation term: {needle!r}"
 
         assets_lic = v.read_text("ASSETS-LICENSE.md")
         for needle in (
@@ -790,11 +804,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             assert proc.stdout.strip() == pw_hash, (
                 f"bib/vm.toml password hash does not verify against 'vega-arpeggio' (got {proc.stdout.strip()})"
             )
-        readme = v.read_text("README.md")
-        assert "vega" in readme and "vega-arpeggio" in readme, (
-            "README.md must document 'vega' and password 'vega-arpeggio'"
+        arpeggio_doc = v.read_text("docs/arpeggio.md")
+        assert "vega" in arpeggio_doc and "vega-arpeggio" in arpeggio_doc, (
+            "docs/arpeggio.md must document 'vega' and password 'vega-arpeggio'"
         )
-        return "bib/vm.toml defines vega (wheel, /usr/bin/zsh, verified $6$ hash) & README documents it"
+        return "bib/vm.toml defines vega (wheel, /usr/bin/zsh, verified $6$ hash) & docs/arpeggio.md documents it"
 
     v.check("structured", "bib_vm_toml", check_bib_vm_toml)
 

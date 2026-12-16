@@ -1,4 +1,6 @@
-# LyrasterOS (`LYR-EX Amaryllis`)
+# LyrasterOS Container Edition (`LYR-EX Amaryllis`)
+
+> [← Back to LyrasterOS](../../README.md) · [Desktop Edition (`LYR-01 Arpeggio`) →](../../docs/arpeggio.md)
 
 The lightweight, dual-architecture (`linux/amd64` & `linux/arm64`) **Alpine Linux 3.22** container and machine edition of **[LyrasterOS](../../README.md)**.
 
