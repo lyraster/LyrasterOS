@@ -8,13 +8,25 @@ on:
         required: false
         default: ""
         type: string
+      image_tag:
+        description: "OCI image tag on ghcr.io/lyraster/lyrasteros to build disk images from"
+        required: false
+        default: "lyr-01"
+        type: string
+      version_label:
+        description: "Artifact version prefix (e.g. LYR-01-Arpeggio)"
+        required: false
+        default: "LYR-01-Arpeggio"
+        type: string
 
 permissions:
   contents: write
   packages: read
 
 env:
-  IMAGE_REF: ghcr.io/lyraster/lyrasteros:lyr-01
+  IMAGE_REF: ghcr.io/lyraster/lyrasteros:${{ inputs.image_tag || 'lyr-01' }}
+  ARTIFACT_PREFIX: LyrasterOS-${{ inputs.version_label || 'LYR-01-Arpeggio' }}
+  BIB_IMAGE: ghcr.io/osbuild/bootc-image-builder:latest
 
 jobs:
   build-disk:
@@ -28,22 +40,22 @@ jobs:
             runner: ubuntu-24.04
             type: anaconda-iso
             bib_config: iso.toml
-            artifact_name: LyrasterOS-LYR-01-Arpeggio-x86_64.iso
+            artifact_suffix: x86_64.iso
           - arch: x86_64
             runner: ubuntu-24.04
             type: qcow2
             bib_config: vm.toml
-            artifact_name: LyrasterOS-LYR-01-Arpeggio-x86_64.qcow2.zst
+            artifact_suffix: x86_64.qcow2.zst
           - arch: aarch64
             runner: ubuntu-24.04-arm
             type: anaconda-iso
             bib_config: iso.toml
-            artifact_name: LyrasterOS-LYR-01-Arpeggio-aarch64.iso
+            artifact_suffix: aarch64.iso
           - arch: aarch64
             runner: ubuntu-24.04-arm
             type: qcow2
             bib_config: vm.toml
-            artifact_name: LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2.zst
+            artifact_suffix: aarch64.qcow2.zst
 
     steps:
       - name: Checkout repository
@@ -81,7 +93,7 @@ jobs:
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             -v ./bib:/bib:ro \
             -v ./output:/output \
-            ghcr.io/osbuild/bootc-image-builder:latest \
+            "${{ env.BIB_IMAGE }}" \
             --type "${{ matrix.type }}" \
             --local \
             --rootfs xfs \
@@ -93,15 +105,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ./dist
+          artifact_name="${{ env.ARTIFACT_PREFIX }}-${{ matrix.artifact_suffix }}"
           if [ "${{ matrix.type }}" = "anaconda-iso" ]; then
             sudo podman run --rm \
               -v "$(pwd)/scripts:/scripts:ro" \
               -v "$(pwd)/output:/in:ro" \
               -v "$(pwd)/dist:/dist" \
               "${{ env.IMAGE_REF }}" \
-              bash /scripts/rebrand-iso.sh /in/bootiso/install.iso "/dist/${{ matrix.artifact_name }}" "${{ matrix.arch }}"
+              bash /scripts/rebrand-iso.sh /in/bootiso/install.iso "/dist/${artifact_name}" "${{ matrix.arch }}"
           else
-            sudo zstd -T0 --rm ./output/qcow2/disk.qcow2 -o "./dist/${{ matrix.artifact_name }}"
+            sudo zstd -T0 --rm ./output/qcow2/disk.qcow2 -o "./dist/${artifact_name}"
           fi
           sudo rm -rf ./output
           sudo chown -R "$(id -u):$(id -g)" ./dist
@@ -110,8 +123,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
-          path: ./dist/${{ matrix.artifact_name }}
+          name: ${{ env.ARTIFACT_PREFIX }}-${{ matrix.artifact_suffix }}
+          path: ./dist/${{ env.ARTIFACT_PREFIX }}-${{ matrix.artifact_suffix }}
           retention-days: 14
 
   release:
@@ -143,7 +156,7 @@ jobs:
         run: |
           set -euo pipefail
           cd ./artifacts
-          sha256sum LyrasterOS-LYR-01-Arpeggio-* > SHA256SUMS
+          sha256sum "${{ env.ARTIFACT_PREFIX }}-"* > SHA256SUMS
           cat SHA256SUMS
 
       - name: Upload SHA256SUMS artifact
@@ -167,7 +180,7 @@ jobs:
           mkdir -p ./release-assets
           cp ./artifacts/SHA256SUMS ./release-assets/SHA256SUMS
 
-          for f in ./artifacts/LyrasterOS-LYR-01-Arpeggio-*; do
+          for f in ./artifacts/"${{ env.ARTIFACT_PREFIX }}-"*; do
             [ -f "$f" ] || continue
             base="$(basename "$f")"
             size="$(stat -c%s "$f")"
@@ -188,24 +201,24 @@ jobs:
           echo "=== Release SHA256SUMS ==="
           cat ./release-assets/SHA256SUMS
 
-          cat > ./release-notes.md <<'EOF'
-          LyrasterOS LYR-01 Arpeggio dual-architecture (`x86_64` & `aarch64`) UEFI ISO and QCOW2 disk images.
+          cat > ./release-notes.md <<EOF
+          LyrasterOS (${RELEASE_TAG}) dual-architecture (\`x86_64\` & \`aarch64\`) UEFI ISO and QCOW2 disk images.
 
           ### Reassembling Split Assets
-          Files larger than GitHub's 2 GiB single-asset limit are split into `1900 MiB` parts (`.part00`, `.part01`, ...). Reassemble and verify checksums before flashing or booting:
+          Files larger than GitHub's 2 GiB single-asset limit are split into \`1900 MiB\` parts (\`.part00\`, \`.part01\`, ...). Reassemble and verify checksums before flashing or booting:
 
-          ```bash
+          \`\`\`bash
           # Reassemble ISO (replace arch with x86_64 or aarch64 as needed)
-          cat LyrasterOS-LYR-01-Arpeggio-x86_64.iso.part* > LyrasterOS-LYR-01-Arpeggio-x86_64.iso
-          cat LyrasterOS-LYR-01-Arpeggio-aarch64.iso.part* > LyrasterOS-LYR-01-Arpeggio-aarch64.iso
+          cat ${ARTIFACT_PREFIX}-x86_64.iso.part* > ${ARTIFACT_PREFIX}-x86_64.iso
+          cat ${ARTIFACT_PREFIX}-aarch64.iso.part* > ${ARTIFACT_PREFIX}-aarch64.iso
 
           # Reassemble QCOW2 VM image (replace arch with x86_64 or aarch64 as needed)
-          cat LyrasterOS-LYR-01-Arpeggio-x86_64.qcow2.zst.part* > LyrasterOS-LYR-01-Arpeggio-x86_64.qcow2.zst
-          cat LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2.zst.part* > LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2.zst
+          cat ${ARTIFACT_PREFIX}-x86_64.qcow2.zst.part* > ${ARTIFACT_PREFIX}-x86_64.qcow2.zst
+          cat ${ARTIFACT_PREFIX}-aarch64.qcow2.zst.part* > ${ARTIFACT_PREFIX}-aarch64.qcow2.zst
 
           # Verify both split parts and reassembled files
           sha256sum -c --ignore-missing SHA256SUMS
-          ```
+          \`\`\`
           EOF
 
           if gh release view "${RELEASE_TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then

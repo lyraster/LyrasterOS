@@ -24,7 +24,7 @@ Commands:
                                          Get or switch active desktop theme
   theme-sync <dark|light>                Sync desktop theme from Noctalia theme-mode hook
   update                                 Run atomic OS update via bootc upgrade
-  autologin [on|off|status]              Configure greetd autologin into Niri
+  autologin [on [user]|off|status]       Configure greetd autologin into Niri
   audio [on|off|test]                    Configure or test startup Arpeggio chime
   dev-shell [--force]                    Copy Noctalia config.toml to ~/.config/noctalia/config.toml
 EOF
@@ -70,9 +70,33 @@ sync_noctalia_wallpaper() {
   fi
 }
 
+read_os_release_field() {
+  local wanted="$1"
+  local fallback="$2"
+  local f line val
+  for f in "${LYRASTER_OS_RELEASE_FILE:-/etc/os-release}" "${BRAND_DIR}/os-release" /usr/lib/os-release; do
+    [ -r "$f" ] || continue
+    line="$(grep -m1 "^${wanted}=" "$f" 2>/dev/null || true)"
+    if [ -n "$line" ]; then
+      val="${line#*=}"
+      val="${val#\"}"
+      val="${val%\"}"
+      val="${val#\'}"
+      val="${val%\'}"
+      if [ -n "$val" ]; then
+        printf '%s\n' "$val"
+        return 0
+      fi
+    fi
+  done
+  printf '%s\n' "$fallback"
+}
+
 cmd_info() {
-  local mode audio_state kernel arch bootc_summary
+  local mode audio_state kernel arch bootc_summary os_name os_version
   mode="$(current_theme)"
+  os_name="$(read_os_release_field NAME "LyrasterOS")"
+  os_version="$(read_os_release_field VERSION "LYR-01 Arpeggio")"
   if [ -f "$AUDIO_FILE" ]; then
     audio_state="$(tr -d '[:space:]' < "$AUDIO_FILE")"
   else
@@ -86,8 +110,8 @@ cmd_info() {
     printf '\n'
   fi
 
-  printf 'OS:      LyrasterOS\n'
-  printf 'Version: LYR-01 Arpeggio\n'
+  printf 'OS:      %s\n' "$os_name"
+  printf 'Version: %s\n' "$os_version"
   if [ "$mode" = "conservatory" ]; then
     printf 'Theme:   Conservatory (light)\n'
   else
@@ -148,25 +172,37 @@ cmd_theme() {
     mode="$target"
   fi
 
-  mkdir -p "$STATE_DIR" "${XDG_CONF}/gtk-3.0" "${XDG_CONF}/gtk-4.0"
+  mkdir -p "$STATE_DIR" "${XDG_CONF}/gtk-3.0" "${XDG_CONF}/gtk-4.0" "${XDG_CONF}/yazi"
   atomic_write "$THEME_FILE" "$mode"
 
   ln -sfn "${BRAND_DIR}/niri/themes/${mode}.kdl" "${STATE_DIR}/niri-theme.kdl"
   ln -sfn "${BRAND_DIR}/kitty/${mode}.conf" "${STATE_DIR}/kitty-theme.conf"
   ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-4.0/gtk.css"
   ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-3.0/gtk.css"
+  if [ -f "${BRAND_DIR}/yazi/${mode}.toml" ]; then
+    local yazi_theme="${XDG_CONF}/yazi/theme.toml"
+    if [ ! -e "$yazi_theme" ] || [ -L "$yazi_theme" ] \
+      || cmp -s "$yazi_theme" "${BRAND_DIR}/yazi/observatory.toml" 2>/dev/null \
+      || cmp -s "$yazi_theme" "${BRAND_DIR}/yazi/conservatory.toml" 2>/dev/null \
+      || cmp -s "$yazi_theme" "/etc/skel/.config/yazi/theme.toml" 2>/dev/null; then
+      ln -sfn "${BRAND_DIR}/yazi/${mode}.toml" "$yazi_theme"
+    fi
+  fi
 
   if command -v niri >/dev/null 2>&1; then
     niri msg action load-config-file >/dev/null 2>&1 || true
   fi
 
   if command -v kitty >/dev/null 2>&1; then
-    local sock
-    for sock in /tmp/kitty-*.sock; do
-      if [ -S "$sock" ]; then
-        kitty @ --to "unix:$sock" set-colors -a -c "${STATE_DIR}/kitty-theme.conf" >/dev/null 2>&1 || true
-      fi
-    done
+    local runtime_dir="${XDG_RUNTIME_DIR:-}"
+    if [ -n "$runtime_dir" ] && [ -d "$runtime_dir" ]; then
+      local sock
+      for sock in "${runtime_dir}"/kitty-*.sock; do
+        if [ -S "$sock" ] && [ -O "$sock" ]; then
+          kitty @ --to "unix:$sock" set-colors -a -c "${STATE_DIR}/kitty-theme.conf" >/dev/null 2>&1 || true
+        fi
+      done
+    fi
   fi
 
   if command -v gsettings >/dev/null 2>&1; then
@@ -220,19 +256,31 @@ cmd_update() {
   fi
 
   printf '◆ LyrasterOS OTA · Checking ghcr.io/lyraster/lyrasteros...\n'
-  local out rc=0
-  if [ "$(id -u)" -eq 0 ]; then
-    bootc upgrade || rc=$?
-  else
-    sudo bootc upgrade || rc=$?
+  local rc=0
+  local -a bootc_cmd=(bootc)
+  if [ "$(id -u)" -ne 0 ]; then
+    bootc_cmd=(sudo bootc)
   fi
+
+  "${bootc_cmd[@]}" upgrade || rc=$?
 
   if [ "$rc" -ne 0 ]; then
     printf 'Update failed (exit code %d).\n' "$rc" >&2
     return "$rc"
   fi
 
-  out="$(bootc status --format=humanreadable 2>/dev/null || true)"
+  local status_json=""
+  if command -v jq >/dev/null 2>&1 && status_json="$("${bootc_cmd[@]}" status --json 2>/dev/null)"; then
+    if printf '%s' "$status_json" | jq -e '.status.staged != null' >/dev/null 2>&1; then
+      printf '\n◆ An updated deployment is staged. Run "systemctl reboot" when ready.\n'
+    else
+      printf '\n◆ System is up to date.\n'
+    fi
+    return 0
+  fi
+
+  local out=""
+  out="$("${bootc_cmd[@]}" status --format=humanreadable 2>/dev/null || true)"
   if printf '%s' "$out" | grep -qiE 'Staged|Queued'; then
     printf '\n◆ An updated deployment is staged. Run "systemctl reboot" when ready.\n'
   else
@@ -261,6 +309,7 @@ detect_autologin_user() {
 
 cmd_autologin() {
   local action="${1:-status}"
+  local explicit_user="${2:-}"
 
   case "$action" in
     status)
@@ -270,10 +319,15 @@ cmd_autologin() {
       fi
       if grep -q '^\[initial_session\]' "$GREETD_CONF"; then
         local u
-        u="$(awk '
+        u="$(awk -F= '
           /^\[initial_session\]/ { in_sec=1; next }
           /^\[/ { in_sec=0 }
-          in_sec && $1 == "user" { gsub(/"/, "", $3); print $3; exit }
+          in_sec && $1 ~ /^[[:space:]]*user[[:space:]]*$/ {
+            val=$2
+            gsub(/^[[:space:]]*"?|"?[[:space:]]*$/, "", val)
+            print val
+            exit
+          }
         ' "$GREETD_CONF")"
         printf 'autologin: on (user=%s)\n' "${u:-unknown}"
       else
@@ -282,7 +336,11 @@ cmd_autologin() {
       ;;
     on|off)
       if [ "$(id -u)" -ne 0 ]; then
-        exec sudo "$0" autologin "$action"
+        if [ -n "$explicit_user" ]; then
+          exec sudo "$0" autologin "$action" "$explicit_user"
+        else
+          exec sudo "$0" autologin "$action"
+        fi
       fi
 
       mkdir -p /etc/greetd /var/lib/lyraster
@@ -304,8 +362,17 @@ user = "${greeter_user}"
 EOF
 
       if [ "$action" = "on" ]; then
-        local target_user
-        target_user="$(detect_autologin_user || true)"
+        local target_user=""
+        if [ -n "$explicit_user" ]; then
+          if ! getent passwd "$explicit_user" >/dev/null 2>&1; then
+            rm -f "$tmp"
+            printf 'lyraster autologin: user "%s" does not exist.\n' "$explicit_user" >&2
+            return 1
+          fi
+          target_user="$explicit_user"
+        else
+          target_user="$(detect_autologin_user || true)"
+        fi
         if [ -z "$target_user" ]; then
           rm -f "$tmp"
           printf 'lyraster autologin: no eligible non-root user found in /etc/passwd.\n' >&2
@@ -326,6 +393,15 @@ EOF
         mv -f "$tmp" "$GREETD_CONF"
         : > /var/lib/lyraster/autologin-configured
         printf 'autologin: disabled (tuigreet will prompt on boot)\n'
+        local check_user="${SUDO_USER:-$(detect_autologin_user || true)}"
+        if [ -n "$check_user" ]; then
+          local user_home
+          user_home="$(getent passwd "$check_user" 2>/dev/null | awk -F: '{print $6}' || true)"
+          if [ -n "$user_home" ] && [ -f "${user_home}/.local/share/keyrings/Default_keyring.keyring" ]; then
+            printf 'Note: %s/.local/share/keyrings/Default_keyring.keyring is a passwordless keyring created for autologin.\n' "$user_home"
+            printf '      To switch to an encrypted login keyring, remove Default_keyring.keyring and default, then re-login via tuigreet.\n'
+          fi
+        fi
       fi
       ;;
     *)

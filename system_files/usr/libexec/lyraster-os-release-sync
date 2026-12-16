@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SRC_OS_RELEASE="${LYRASTER_OS_RELEASE_SRC:-/usr/share/lyraster/os-release}"
+DST_OS_RELEASE="${LYRASTER_OS_RELEASE_DST:-/etc/os-release}"
+
+if [ ! -f "$SRC_OS_RELEASE" ]; then
+  exit 0
+fi
+
+# Sync runtime /etc/os-release from immutable /usr/share/lyraster/os-release on every
+# boot so atomic bootc upgrades propagate new VERSION / VERSION_ID / IMAGE_VERSION values
+# while /usr/lib/os-release keeps ID=fedora for bootc-image-builder compatibility.
+if [ ! -L "$DST_OS_RELEASE" ] && [ -f "$DST_OS_RELEASE" ] && cmp -s "$SRC_OS_RELEASE" "$DST_OS_RELEASE"; then
+  exit 0
+fi
+
+TMP_FILE=""
+trap 'rm -f "${TMP_FILE:-}"' EXIT
+
+mkdir -p "$(dirname "$DST_OS_RELEASE")"
+TMP_FILE="$(mktemp "$(dirname "$DST_OS_RELEASE")/.os-release.XXXXXX")"
+cp "$SRC_OS_RELEASE" "$TMP_FILE"
+chmod 0644 "$TMP_FILE"
+mv -f "$TMP_FILE" "$DST_OS_RELEASE"
+TMP_FILE=""
+
+if command -v restorecon >/dev/null 2>&1; then
+  restorecon "$DST_OS_RELEASE" >/dev/null 2>&1 || true
+fi

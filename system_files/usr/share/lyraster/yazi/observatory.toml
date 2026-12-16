@@ -1,0 +1,54 @@
+# LyrasterOS Yazi Theme — Optical Observatory Palette (Dark)
+
+[mgr]
+cwd = { fg = "#e2a86b" }
+hovered = { fg = "#eee9f6", bg = "#191529", bold = true }
+preview_hovered = { underline = true }
+
+find_keyword = { fg = "#e2a86b", bold = true }
+find_position = { fg = "#a78bfa", bg = "reset" }
+
+marker_copied = { fg = "#8fc4a0", bg = "#8fc4a0" }
+marker_cut = { fg = "#e57a8a", bg = "#e57a8a" }
+marker_marked = { fg = "#a78bfa", bg = "#a78bfa" }
+marker_selected = { fg = "#e2a86b", bg = "#e2a86b" }
+
+tab_active = { fg = "#0d0b15", bg = "#c4b5fd", bold = true }
+tab_inactive = { fg = "#a399bc", bg = "#141121" }
+tab_width = 1
+
+border_symbol = "│"
+border_style = { fg = "#7b7196" }
+
+[status]
+separator_open = ""
+separator_close = ""
+separator_style = { fg = "#191529", bg = "#191529" }
+
+mode_normal = { fg = "#0d0b15", bg = "#a78bfa", bold = true }
+mode_select = { fg = "#0d0b15", bg = "#e2a86b", bold = true }
+mode_unset = { fg = "#0d0b15", bg = "#e57a8a", bold = true }
+
+progress_label = { fg = "#eee9f6", bold = true }
+progress_normal = { fg = "#a78bfa", bg = "#191529" }
+progress_error = { fg = "#e57a8a", bg = "#191529" }
+
+[select]
+border = { fg = "#a78bfa" }
+active = { fg = "#c4b5fd", bold = true }
+inactive = { fg = "#c5bdd6" }
+
+[input]
+border = { fg = "#a78bfa" }
+title = { fg = "#c4b5fd" }
+value = { fg = "#eee9f6" }
+selected = { bg = "#191529" }
+
+[filetype]
+rules = [
+  { mime = "image/*", fg = "#e2a86b" },
+  { mime = "video/*", fg = "#a78bfa" },
+  { mime = "audio/*", fg = "#c4b5fd" },
+  { mime = "application/{zip,gzip,x-tar,x-bzip2,x-xz,x-7z-compressed,zstd}", fg = "#e57a8a" },
+  { name = "*/", fg = "#a78bfa", bold = true },
+]

@@ -19,20 +19,20 @@ end
 
 function fish_prompt
     set -l last_status $status
-    set_color a78bfa
+    set_color magenta
     echo -n "◆ "
     set_color normal
     echo -n "$USER"
-    set_color 7b7196
+    set_color brblack
     echo -n "@"(prompt_hostname)" · "
-    set_color e2a86b
+    set_color yellow
     echo -n (prompt_pwd)
     if test $last_status -ne 0
-        set_color e57a8a
+        set_color red
         echo -n " [$last_status]"
     end
     echo ""
-    set_color a78bfa
+    set_color magenta
     echo -n "❯ "
     set_color normal
 end

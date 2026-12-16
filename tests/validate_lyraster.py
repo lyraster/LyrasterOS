@@ -234,6 +234,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "build_files/02-fonts-and-assets.sh",
         "build_files/03-system-setup.sh",
         "build_files/05-clash-verge.sh",
+        "build_files/sources.env",
         "build_files/generate-wallpapers.py",
         "scripts/build-local-arm64.sh",
         "scripts/rebrand-iso.sh",
@@ -261,11 +262,19 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/usr/share/lyraster/wallpapers/conservatory.png",
         "system_files/usr/share/plymouth/themes/lyraster/lyraster.plymouth",
         "system_files/usr/share/plymouth/themes/lyraster/lyraster.script",
+        "system_files/usr/libexec/lyraster-os-release-sync",
         "system_files/usr/libexec/lyraster-firstboot-autologin",
         "system_files/usr/libexec/lyraster-session-init",
         "system_files/usr/libexec/lyraster-niri-session",
+        "system_files/usr/share/lyraster/os-release",
+        "system_files/usr/lib/systemd/system/lyraster-os-release-sync.service",
         "system_files/usr/lib/systemd/system/lyraster-firstboot-autologin.service",
         "system_files/usr/lib/systemd/system/greetd.service.d/10-lyraster.conf",
+        "system_files/usr/lib/systemd/user/lyraster-desktop.target",
+        "system_files/usr/lib/systemd/user/lyraster-noctalia.service",
+        "system_files/usr/lib/systemd/user/lyraster-fcitx5.service",
+        "system_files/usr/lib/systemd/user/lyraster-polkit-agent.service",
+        "system_files/usr/lib/systemd/user/lyraster-cliphist.service",
         "system_files/usr/bin/lyraster",
         "system_files/usr/bin/lyraster-curated",
         "system_files/usr/bin/lyraster-about",
@@ -285,6 +294,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/usr/share/lyraster/kitty/base.conf",
         "system_files/usr/share/lyraster/kitty/observatory.conf",
         "system_files/usr/share/lyraster/kitty/conservatory.conf",
+        "system_files/usr/share/lyraster/yazi/observatory.toml",
+        "system_files/usr/share/lyraster/yazi/conservatory.toml",
         "system_files/etc/skel/.config/niri/config.kdl",
         "system_files/etc/skel/.config/noctalia/config.toml",
         "system_files/etc/skel/.config/noctalia/palettes/Lyraster.json",
@@ -395,6 +406,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "scripts/build-local-arm64.sh",
         "scripts/rebrand-iso.sh",
         "system_files/usr/bin/lyraster",
+        "system_files/usr/libexec/lyraster-os-release-sync",
         "system_files/usr/libexec/lyraster-firstboot-autologin",
         "system_files/usr/libexec/lyraster-session-init",
         "system_files/usr/libexec/lyraster-niri-session",
@@ -709,10 +721,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         custom_keys = [m.get("key") for m in modules if isinstance(m, dict)]
         assert "Distro" not in custom_keys, "fastfetch modules must NOT contain duplicate 'Distro' entry"
         version_mod = next((m for m in modules if isinstance(m, dict) and m.get("key") == "Version"), None)
-        assert version_mod is not None and version_mod.get("format") == "LYR-01 Arpeggio", (
-            f"fastfetch must define Version='LYR-01 Arpeggio', got {version_mod!r}"
-        )
-        return "fastfetch config.jsonc valid (OS, Version=LYR-01 Arpeggio, packages, disk, no duplicate Distro)"
+        assert version_mod is not None and (
+            version_mod.get("format") == "LYR-01 Arpeggio"
+            or (version_mod.get("type") == "command" and "os-release" in str(version_mod.get("text", "")))
+        ), f"fastfetch must define dynamic os-release Version module, got {version_mod!r}"
+        return "fastfetch config.jsonc valid (OS, dynamic Version, packages, disk, no duplicate Distro)"
 
     v.check("structured", "fastfetch_config_jsonc", check_fastfetch_jsonc)
 
@@ -809,8 +822,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             )
             assert has_ghcr_ref, f"{label} missing ghcr.io/lyraster/lyrasteros"
 
-        assert ":latest" in img_text and ":lyr-01" in img_text, (
-            "build-image.yml must publish :latest and :lyr-01 tags"
+        assert ":latest" in img_text, "build-image.yml must publish :latest tag"
+        assert "tests/run_checks.sh" in img_text, "build-image.yml must run tests/run_checks.sh before building"
+        assert ":${tag_lower}" in img_text, "build-image.yml must publish release tags dynamically via ${tag_lower}"
+        assert 'IMAGE_NAME }}:lyr-01"' not in img_text, (
+            "build-image.yml must NOT unconditionally overwrite :lyr-01 on every run"
         )
         assert "podman manifest" in img_text, "build-image.yml must create/push multi-arch podman manifest"
         assert "linux/amd64" in img_text and "linux/arm64" in img_text, (
@@ -836,7 +852,10 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert not re.search(r"podman\s+run[^\n]*\s-it(\s|$)", disk_text), (
             "build-disk-images.yml must not pass -it to podman run in CI"
         )
-        has_prefix = "LyrasterOS-LYR-01-Arpeggio-" in disk_text
+        has_prefix = (
+            "LyrasterOS-LYR-01-Arpeggio-" in disk_text
+            or ("LYR-01-Arpeggio" in disk_text and "ARTIFACT_PREFIX" in disk_text)
+        )
         has_literal_4 = all(
             fname in disk_text
             for fname in (
@@ -852,7 +871,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             and (".iso" in disk_text and ".qcow2.zst" in disk_text)
         )
         assert has_literal_4 or has_matrix_4, (
-            "build-disk-images.yml must produce the 4 LyrasterOS-LYR-01-Arpeggio-{x86_64,aarch64}.{iso,qcow2.zst} artifacts"
+            "build-disk-images.yml must produce the 4 dual-arch ISO and QCOW2 artifacts"
         )
         assert "SHA256SUMS" in disk_text, "build-disk-images.yml must generate SHA256SUMS"
         return "Both GitHub Actions workflows valid YAML and satisfy dual-arch GHCR & BIB contracts"
@@ -875,7 +894,12 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "Containerfile must COPY system_files/ to /"
         )
         assert "05-clash-verge.sh" in cf, "Containerfile must invoke build_files/05-clash-verge.sh"
-        for exec_bin in ("/usr/bin/lyraster-about", "/usr/bin/lyraster-curated", "/usr/libexec/lyraster-niri-session"):
+        for exec_bin in (
+            "/usr/bin/lyraster-about",
+            "/usr/bin/lyraster-curated",
+            "/usr/libexec/lyraster-os-release-sync",
+            "/usr/libexec/lyraster-niri-session",
+        ):
             assert exec_bin in cf, f"Containerfile must chmod +x {exec_bin}"
         cignore = v.read_text(".containerignore")
         assert len(cignore.strip()) > 0, ".containerignore must exist and be non-empty"
@@ -898,6 +922,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "gnome-text-editor", "gnome-calculator", "gtk4", "libadwaita", "python3-gobject",
             "kitty", "zsh", "fish", "yazi", "neovim", "fastfetch", "btop", "git", "ripgrep", "fd-find",
             "distrobox", "flatpak", "plymouth-plugin-script", "pipewire-utils", "xorriso", "cpio",
+            "firewalld", "zram-generator-defaults", "xdg-user-dirs", "procps-ng", "file",
             "glibc-langpack-en", "glibc-langpack-zh", "glibc-langpack-ja", "glibc-langpack-ko",
             "google-noto-sans-bengali-vf-fonts", "google-noto-sans-devanagari-vf-fonts",
         )
@@ -937,7 +962,14 @@ def run_all_checks(root: Path) -> list[CheckResult]:
                         f"curated-apps.json app {app.get('id')}.{field} must not contain parentheses: {val!r}"
                     )
         curated_py = v.read_text("system_files/usr/bin/lyraster-curated")
-        assert "Adw" in curated_py and "GPL-3.0-or-later" in curated_py and "help-about-symbolic" in curated_py
+        assert (
+            "Adw" in curated_py
+            and "GPL-3.0-or-later" in curated_py
+            and "help-about-symbolic" in curated_py
+            and "GLib.markup_escape_text" in curated_py
+            and "_FLATPAK_LOCK" in curated_py
+            and "HOMEBREW_INSTALL_SHA256" in curated_py
+        ), "lyraster-curated missing Adw, markup escaping, Flatpak lock, or pinned Homebrew SHA-256"
         curated_desktop = v.read_text("system_files/usr/share/applications/com.lyraster.Curated.desktop")
         assert (
             "Lyraster 精选" in curated_desktop
@@ -975,11 +1007,14 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         p3 = v.read_text("build_files/03-system-setup.sh")
         assert "plymouth-set-default-theme lyraster" in p3, "03-system-setup.sh must set plymouth theme lyraster"
         assert "--no-hostonly" in p3 and "dracut" in p3, "03-system-setup.sh must regenerate initramfs with dracut --no-hostonly"
-        assert "/etc/flatpak/remotes.d/flathub.flatpakrepo" in p3, (
-            "03-system-setup.sh must configure Flathub declaratively in /etc/flatpak/remotes.d/flathub.flatpakrepo"
+        assert "/usr/share/lyraster/flathub.flatpakrepo" in p3 and "sha256sum -c" in p3, (
+            "03-system-setup.sh must bundle SHA-256 verified /usr/share/lyraster/flathub.flatpakrepo for unified --user Flathub"
         )
         assert "flatpak remote-add" not in p3, (
             "03-system-setup.sh must NOT run flatpak remote-add (violates bootc lint /var hygiene)"
+        )
+        assert "firewalld.service" in p3 and "lyraster-os-release-sync.service" in p3, (
+            "03-system-setup.sh must enable firewalld.service and lyraster-os-release-sync.service"
         )
         assert "SHELL=/usr/bin/zsh" in p3, "03-system-setup.sh must set SHELL=/usr/bin/zsh in /etc/default/useradd"
         assert "graphical.target" in p3, "03-system-setup.sh must set default graphical.target"
@@ -987,16 +1022,33 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "03-system-setup.sh must refresh hicolor icon cache"
         )
 
+        sources_env = v.read_text("build_files/sources.env")
+        for key in (
+            "CLASH_VERGE_RPM_X86_64_SHA256",
+            "CLASH_VERGE_RPM_AARCH64_SHA256",
+            "CORMORANT_REG_SHA256",
+            "DMSANS_SHA256",
+            "FLATHUB_REPO_SHA256",
+            "HOMEBREW_INSTALL_SHA256",
+        ):
+            assert re.search(rf'^{key}="[0-9a-f]{{64}}"$', sources_env, re.MULTILINE), (
+                f"build_files/sources.env missing valid 64-hex SHA-256 for {key}"
+            )
+
         p5 = v.read_text("build_files/05-clash-verge.sh")
         for needle in (
-            "clash-verge-rev/clash-verge-rev",
+            "sources.env",
+            "sha256sum -c",
             "verge-mihomo",
             "setcap",
-            "cap_net_admin,cap_net_bind_service,cap_dac_override+ep",
+            "cap_net_admin,cap_net_bind_service+ep",
             "WEBKIT_DISABLE_DMABUF_RENDERER=1",
         ):
             assert needle in p5, f"05-clash-verge.sh missing expected Clash Verge Rev contract {needle!r}"
-        return "Containerfile, build_files/01..05, 12 curated apps, About app, and icons verified"
+        assert "cap_dac_override" not in p5, (
+            "05-clash-verge.sh MUST NOT grant cap_dac_override on verge-mihomo (privilege escalation risk)"
+        )
+        return "Containerfile, build_files/01..05, sources.env SHA-256 pinning, 12 curated apps, About app, and icons verified"
 
     v.check("contracts", "containerfile_and_build_scripts", check_containerfile_and_build_scripts)
 
@@ -1061,10 +1113,10 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             or ("0.05098" in scr and "0.04314" in scr and "0.08235" in scr)
         )
         assert has_bg, "lyraster.script must set #0d0b15 background"
-        assert "monogram.png" in scr and "wordmark.png" in scr, (
-            "lyraster.script must reference both monogram.png and wordmark.png"
+        assert "monogram.png" in scr and "wordmark.png" in scr and "lock-prompt.png" in scr, (
+            "lyraster.script must reference monogram.png, wordmark.png, and lock-prompt.png (LUKS prompt)"
         )
-        return "Plymouth theme & script reference #0d0b15 canvas, monogram.png, and wordmark.png"
+        return "Plymouth theme & script reference #0d0b15 canvas, monogram.png, wordmark.png, and lock-prompt.png"
 
     v.check("contracts", "plymouth_theme", check_plymouth)
 
@@ -1122,9 +1174,10 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "CormorantGaramond" in script and "DMSans" in script, (
             "02-fonts-and-assets.sh must download Cormorant Garamond and DM Sans fonts"
         )
-        assert "monogram.png" in script and "wordmark.png" in script, (
-            "02-fonts-and-assets.sh must render monogram.png and wordmark.png via rsvg-convert"
+        assert "monogram.png" in script and "wordmark.png" in script and "lock-prompt.png" in script, (
+            "02-fonts-and-assets.sh must render monogram.png, wordmark.png, and lock-prompt.png via rsvg-convert"
         )
+        assert "sha256sum -c" in script, "02-fonts-and-assets.sh must verify SHA-256 checksums for downloaded fonts"
         assert "wallpapers/dark/observatory.png" in script and "wallpapers/light/conservatory.png" in script, (
             "02-fonts-and-assets.sh must wire Noctalia dark/light wallpaper symlinks"
         )
@@ -1175,6 +1228,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         con = v.read_text("system_files/usr/share/lyraster/niri/themes/conservatory.kdl")
         skel = v.read_text("system_files/etc/skel/.config/niri/config.kdl")
 
+        assert 'spawn-at-startup "xwayland-satellite"' not in base, (
+            "niri/base.kdl must rely on Niri 25.08+ built-in xwayland-satellite integration (no manual spawn-at-startup)"
+        )
         assert re.search(r"hotkey-overlay\s*\{[^}]*skip-at-startup", base, re.DOTALL), (
             "niri/base.kdl must set skip-at-startup inside hotkey-overlay"
         )
@@ -1236,8 +1292,14 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "/usr/libexec/lyraster-niri-session" in cli, (
             "lyraster autologin must configure greetd with /usr/libexec/lyraster-niri-session"
         )
-        assert "OS:      LyrasterOS" in cli and "Version: LYR-01 Arpeggio" in cli, (
-            "lyraster info must print separate OS: LyrasterOS and Version: LYR-01 Arpeggio lines"
+        assert "read_os_release_field" in cli and "OS:      %s" in cli and "Version: %s" in cli, (
+            "lyraster info must dynamically read OS NAME and VERSION from os-release"
+        )
+        assert "/tmp/kitty-" not in cli and "XDG_RUNTIME_DIR" in cli, (
+            "lyraster theme must only address user-owned Kitty sockets in XDG_RUNTIME_DIR (not /tmp)"
+        )
+        assert "status --json" in cli and ".status.staged" in cli, (
+            "lyraster update must check staged status via privileged bootc status --json"
         )
         assert "--no-noctalia" in cli, "lyraster theme must support --no-noctalia flag"
         assert "noctalia msg theme-mode-set" in cli, "lyraster theme must invoke noctalia msg theme-mode-set"
@@ -1262,8 +1324,17 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "lyraster-session-init must seed Lyraster.json palette and fcitx5/profile"
         )
         assert "--no-noctalia" in sinit, "lyraster-session-init must run lyraster theme ... --no-noctalia"
+        assert "lyraster-desktop.target" in sinit and "sync_managed_config" in sinit, (
+            "lyraster-session-init must supervise daemons via lyraster-desktop.target and sync Noctalia templates safely"
+        )
+        assert 'RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"' not in sinit, (
+            "lyraster-session-init must not fall back to predictable /tmp filenames when XDG_RUNTIME_DIR is unset"
+        )
+        assert "flathub.flatpakrepo" in sinit, (
+            "lyraster-session-init must seed unified --user Flathub offline from /usr/share/lyraster/flathub.flatpakrepo"
+        )
         assert "fcitx5 -d" in sinit and "noctalia" in sinit, (
-            "lyraster-session-init must launch fcitx5 -d and noctalia"
+            "lyraster-session-init must keep non-systemd fallback for fcitx5 and noctalia"
         )
         assert "polkit-mate-authentication-agent-1" in sinit, (
             "lyraster-session-init must start polkit-mate-authentication-agent-1"
@@ -1291,16 +1362,24 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "etc/greetd/config.toml must launch /usr/libexec/lyraster-niri-session"
         )
 
-        fb = v.read_text("system_files/usr/libexec/lyraster-firstboot-autologin")
-        assert 'PRETTY_NAME="LyrasterOS"' in fb and 'VERSION="LYR-01 Arpeggio"' in fb and "ID=lyrasteros" in fb, (
-            "lyraster-firstboot-autologin must publish LyrasterOS runtime /etc/os-release"
+        osr_runtime = v.read_text("system_files/usr/share/lyraster/os-release")
+        assert 'PRETTY_NAME="LyrasterOS"' in osr_runtime and 'VERSION="LYR-01 Arpeggio"' in osr_runtime and "ID=lyrasteros" in osr_runtime, (
+            "usr/share/lyraster/os-release must define LyrasterOS runtime identity"
         )
-        assert "usermod -s /usr/bin/zsh" in fb, "lyraster-firstboot-autologin must set user shell to /usr/bin/zsh"
+        osr_sync = v.read_text("system_files/usr/libexec/lyraster-os-release-sync")
+        assert "/usr/share/lyraster/os-release" in osr_sync and "/etc/os-release" in osr_sync, (
+            "lyraster-os-release-sync must sync /usr/share/lyraster/os-release -> /etc/os-release on every boot"
+        )
+        osr_unit = v.read_text("system_files/usr/lib/systemd/system/lyraster-os-release-sync.service")
+        assert "Before=greetd.service" in osr_unit, "os-release sync unit must order Before=greetd.service"
+
+        fb = v.read_text("system_files/usr/libexec/lyraster-firstboot-autologin")
+        assert "usermod -s /usr/bin/zsh" in fb, "lyraster-firstboot-autologin must set default bash user shell to /usr/bin/zsh"
         assert "/usr/libexec/lyraster-niri-session" in fb and "tuigreet" in fb and "/etc/greetd/config.toml" in fb, (
             "lyraster-firstboot-autologin must configure greetd /usr/libexec/lyraster-niri-session autologin with tuigreet fallback"
         )
-        assert "/etc/fstab" in fb and "systemd-remount-fs.service" in fb, (
-            "lyraster-firstboot-autologin must clean redundant / from /etc/fstab and refresh systemd-remount-fs"
+        assert "/etc/fstab" in fb and "OSTREE_MARKER" in fb, (
+            "lyraster-firstboot-autologin must guard fallback /etc/fstab cleanup with OSTREE_MARKER"
         )
 
         unit = v.read_text("system_files/usr/lib/systemd/system/lyraster-firstboot-autologin.service")
@@ -1310,12 +1389,16 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         )
 
         greetd_dropin = v.read_text("system_files/usr/lib/systemd/system/greetd.service.d/10-lyraster.conf")
-        assert "After=plymouth-quit.service lyraster-firstboot-autologin.service" in greetd_dropin, (
-            "greetd drop-in must order After=plymouth-quit.service lyraster-firstboot-autologin.service"
-        )
+        assert (
+            "plymouth-quit.service" in greetd_dropin
+            and "lyraster-os-release-sync.service" in greetd_dropin
+            and "lyraster-firstboot-autologin.service" in greetd_dropin
+        ), "greetd drop-in must order After=plymouth-quit, lyraster-os-release-sync, and lyraster-firstboot-autologin"
 
         tmpf = v.read_text("system_files/usr/lib/tmpfiles.d/lyraster.conf")
-        assert "/var/lib/lyraster" in tmpf, "tmpfiles.d/lyraster.conf must declare /var/lib/lyraster"
+        assert "/var/lib/lyraster" in tmpf and "/var/home/linuxbrew/.linuxbrew" in tmpf, (
+            "tmpfiles.d/lyraster.conf must declare /var/lib/lyraster and /var/home/linuxbrew/.linuxbrew"
+        )
         assert "/var/roothome/.bashrc" in tmpf, (
             "tmpfiles.d/lyraster.conf must seed /var/roothome/.bashrc so non-login root su sources /etc/profile.d/"
         )
@@ -1326,8 +1409,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         )
 
         envf = v.read_text("system_files/usr/lib/environment.d/lyraster.conf")
-        for var in ("MOZ_ENABLE_WAYLAND=1", "XMODIFIERS=@im=fcitx", "QT_IM_MODULE=fcitx", "SDL_IM_MODULE=fcitx"):
+        for var in ("MOZ_ENABLE_WAYLAND=1", "XMODIFIERS=@im=fcitx", "QT_IM_MODULES=wayland;fcitx", "SDL_IM_MODULE=fcitx"):
             assert var in envf, f"environment.d/lyraster.conf missing {var!r}"
+        assert "QT_IM_MODULE=fcitx" not in envf, (
+            "environment.d/lyraster.conf must use QT_IM_MODULES=wayland;fcitx instead of legacy global QT_IM_MODULE=fcitx"
+        )
         assert "GTK_IM_MODULE=" not in envf, (
             "environment.d/lyraster.conf must omit global GTK_IM_MODULE so GTK3/4 use native text-input-v3"
         )
@@ -1343,26 +1429,31 @@ def run_all_checks(root: Path) -> list[CheckResult]:
     def check_rebrand_iso_contract() -> str:
         rb = v.read_text("scripts/rebrand-iso.sh")
         for needle in (
-            'NEW_VOLID="LYRASTEROS-LYR-01"',
+            'NEW_VOLID="${NEW_VOLID:-LYRASTEROS-${OS_VERSION_ID}}"',
             "Product=LyrasterOS",
-            "Version=LYR-01 Arpeggio",
+            "Version=${OS_VERSION}",
             "Install LyrasterOS",
             "Verify & install LyrasterOS",
             "Rescue a LyrasterOS system",
             "family = LyrasterOS",
-            "version = LYR-01",
+            "version = {os_version_id}",
             "sidebar-bg.png",
             "topbar-bg.png",
         ):
             assert needle in rb, f"scripts/rebrand-iso.sh missing expected rebrand contract {needle!r}"
-        return "scripts/rebrand-iso.sh implements volume ID, .buildstamp, GRUB, .treeinfo, .discinfo, and pixmaps"
+        return "scripts/rebrand-iso.sh implements parameterized volume ID, .buildstamp, GRUB, .treeinfo, .discinfo, and pixmaps"
 
     v.check("contracts", "rebrand_iso_script", check_rebrand_iso_contract)
 
     def check_kitty_gtk_fonts_dotfiles() -> str:
         kbase = v.read_text("system_files/usr/share/lyraster/kitty/base.conf")
-        assert "allow_remote_control yes" in kbase and "kitty-theme.conf" in kbase, (
-            "kitty/base.conf must enable remote control and include kitty-theme.conf"
+        assert (
+            "allow_remote_control socket-only" in kbase
+            and "listen_on unix:${XDG_RUNTIME_DIR}/kitty-{kitty_pid}.sock" in kbase
+            and "kitty-theme.conf" in kbase
+        ), "kitty/base.conf must use socket-only remote control, XDG_RUNTIME_DIR socket, and include kitty-theme.conf"
+        assert "allow_remote_control yes" not in kbase and "/tmp/kitty-" not in kbase, (
+            "kitty/base.conf must not use unsafe allow_remote_control yes or shared /tmp socket"
         )
         assert "background_opacity 0.80" in kbase and "dynamic_background_opacity yes" in kbase, (
             "kitty/base.conf must configure background_opacity 0.80 and dynamic_background_opacity yes"
@@ -1384,11 +1475,14 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "@%m" in zshrc and "@lyrasteros" not in zshrc, (
             ".zshrc must use dynamic hostname @%m and never hardcode @lyrasteros"
         )
+        assert 'mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"' in zshrc, (
+            ".zshrc must create cache directory before compinit -d"
+        )
         fishrc = v.read_text("system_files/etc/skel/.config/fish/config.fish")
         assert "prompt_hostname" in fishrc and "@lyrasteros" not in fishrc, (
             "config.fish must use dynamic prompt_hostname and never hardcode @lyrasteros"
         )
-        return "Kitty, GTK4/3 CSS, fontconfig local.conf, and dynamic-hostname skel dotfiles verified"
+        return "Kitty (socket-only + XDG_RUNTIME_DIR), GTK4/3 CSS, fontconfig local.conf, and adaptive skel dotfiles verified"
 
     v.check("contracts", "kitty_gtk_fonts_dotfiles", check_kitty_gtk_fonts_dotfiles)
 

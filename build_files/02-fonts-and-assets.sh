@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Download offline Google Fonts matching lyraster.com typography
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=build_files/sources.env
+source "${SCRIPT_DIR}/sources.env"
+
+# Download pinned offline Google Fonts matching lyraster.com typography with SHA-256 verification
 mkdir -p /usr/share/fonts/lyraster
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-    "https://raw.githubusercontent.com/google/fonts/main/ofl/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf" \
+    "${CORMORANT_REG_URL}" \
     -o "/usr/share/fonts/lyraster/CormorantGaramond[wght].ttf"
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-    "https://raw.githubusercontent.com/google/fonts/main/ofl/cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf" \
+    "${CORMORANT_ITALIC_URL}" \
     -o "/usr/share/fonts/lyraster/CormorantGaramond-Italic[wght].ttf"
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-    "https://raw.githubusercontent.com/google/fonts/main/ofl/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf" \
+    "${DMSANS_URL}" \
     -o "/usr/share/fonts/lyraster/DMSans[opsz,wght].ttf"
+
+sha256sum -c - <<EOF
+${CORMORANT_REG_SHA256}  /usr/share/fonts/lyraster/CormorantGaramond[wght].ttf
+${CORMORANT_ITALIC_SHA256}  /usr/share/fonts/lyraster/CormorantGaramond-Italic[wght].ttf
+${DMSANS_SHA256}  /usr/share/fonts/lyraster/DMSans[opsz,wght].ttf
+EOF
 
 fc-cache -fv
 
-# Render Plymouth PNG assets from canonical brand SVGs (single monogram + wordmark-only)
+# Render Plymouth PNG assets from canonical brand SVGs (single monogram + wordmark-only + LUKS lock prompt)
 mkdir -p /usr/share/plymouth/themes/lyraster
 rsvg-convert -w 96 -h 96 \
     /usr/share/lyraster/branding/monogram.svg \
@@ -23,6 +33,19 @@ rsvg-convert -w 96 -h 96 \
 rsvg-convert -w 220 \
     /usr/share/lyraster/branding/wordmark.svg \
     -o /usr/share/plymouth/themes/lyraster/wordmark.png
+
+# Pre-render minimalist LUKS disk-unlock prompt box + padlock icon (no Pango required in initramfs)
+rsvg-convert -w 320 -h 56 /dev/stdin \
+    -o /usr/share/plymouth/themes/lyraster/lock-prompt.png <<'SVGEOF'
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="56" viewBox="0 0 320 56">
+  <rect x="1" y="1" width="318" height="54" rx="12" ry="12" fill="#141121" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.5"/>
+  <g transform="translate(18, 17)" fill="none" stroke="#c4b5fd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="10" width="14" height="10" rx="2"/>
+    <path d="M6 10V7a4 4 0 0 1 8 0v3"/>
+    <circle cx="10" cy="15" r="1" fill="#e2a86b" stroke="none"/>
+  </g>
+</svg>
+SVGEOF
 
 # Synthesize gentle 1.5s D minor 9 / Lyra startup arpeggio chime (44.1 kHz, 16-bit mono)
 mkdir -p /usr/share/lyraster/audio

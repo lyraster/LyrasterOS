@@ -392,6 +392,10 @@ exit 0
                 os.readlink(xdg / "gtk-4.0/gtk.css"),
                 str(share / "gtk/conservatory.css"),
             )
+            self.assertEqual(
+                os.readlink(xdg / "yazi/theme.toml"),
+                str(share / "yazi/conservatory.toml"),
+            )
             self.assertEqual(wp_state.read_text(encoding="utf-8").strip(), str(share / "wallpapers/conservatory.png"))
 
             # 3. theme-sync short-circuit when already matching, and switching when different
@@ -475,11 +479,14 @@ exit 0
             make_stub(bindir / "restorecon", f'echo "restorecon $*" >> "{log_file}"\n')
             make_stub(bindir / "systemctl", f'echo "systemctl $*" >> "{log_file}"\n')
 
+            ostree_marker = root / "run/ostree-booted"
+            ostree_marker.parent.mkdir(parents=True, exist_ok=True)
+            ostree_marker.write_text("", encoding="utf-8")
+
             fb_src = (REPO_ROOT / "system_files/usr/libexec/lyraster-firstboot-autologin").read_text(encoding="utf-8")
             # Redirect /etc/* and /var/lib/lyraster paths into sandbox
             fb_patched = (
-                fb_src.replace("/etc/os-release", str(etc / "os-release"))
-                .replace("/etc/greetd/.config.toml.XXXXXX", str(greetd_dir / ".config.toml.XXXXXX"))
+                fb_src.replace("/etc/greetd/.config.toml.XXXXXX", str(greetd_dir / ".config.toml.XXXXXX"))
                 .replace("/etc/greetd/config.toml", str(greetd_dir / "config.toml"))
                 .replace("mkdir -p /etc/greetd", f"mkdir -p {greetd_dir}")
                 .replace("/var/lib/lyraster", str(state_dir))
@@ -494,19 +501,16 @@ exit 0
 
             res = subprocess.run(
                 ["bash", str(fb_script)],
-                env={"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(root)},
+                env={
+                    "PATH": f"{bindir}:/usr/bin:/bin",
+                    "HOME": str(root),
+                    "LYRASTER_OSTREE_MARKER": str(ostree_marker),
+                },
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(res.returncode, 0, f"firstboot failed: stdout={res.stdout!r} stderr={res.stderr!r}")
-
-            os_rel = (etc / "os-release").read_text(encoding="utf-8")
-            self.assertIn('NAME="LyrasterOS"', os_rel)
-            self.assertIn('PRETTY_NAME="LyrasterOS"', os_rel)
-            self.assertIn('VERSION="LYR-01 Arpeggio"', os_rel)
-            self.assertIn('VERSION_ID="LYR-01"', os_rel)
-            self.assertIn("ID=lyrasteros", os_rel)
 
             greetd_conf = (greetd_dir / "config.toml").read_text(encoding="utf-8")
             self.assertIn('user = "vega"', greetd_conf)
@@ -527,6 +531,210 @@ exit 0
             self.assertIn("UUID=2222-BBBB /boot ext4 defaults 1 2", new_fstab)
             self.assertIn("UUID=3333-CCCC /boot/efi vfat umask=0077,shortname=winnt 0 2", new_fstab)
             self.assertIn("UUID=4444-DDDD /var xfs defaults 0 0", new_fstab)
+
+            # Custom non-bash shell (e.g. fish) must be preserved
+            passwd_file.write_text("vega:x:1000:1000:Vega:/home/vega:/usr/bin/fish\n", encoding="utf-8")
+            log_file.write_text("", encoding="utf-8")
+            res_fish = subprocess.run(
+                ["bash", str(fb_script)],
+                env={
+                    "PATH": f"{bindir}:/usr/bin:/bin",
+                    "HOME": str(root),
+                    "LYRASTER_OSTREE_MARKER": str(ostree_marker),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_fish.returncode, 0, res_fish.stderr)
+            self.assertEqual(log_file.read_text(encoding="utf-8").strip(), "")
+
+    def test_os_release_sync_propagates_ota_upgrades(self) -> None:
+        """lyraster-os-release-sync replaces symlink on first boot and updates /etc/os-release on OTA upgrade."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            src = root / "usr/share/lyraster/os-release"
+            usr_lib = root / "usr/lib/os-release"
+            dst = root / "etc/os-release"
+            src.parent.mkdir(parents=True)
+            usr_lib.parent.mkdir(parents=True)
+            dst.parent.mkdir(parents=True)
+
+            shutil.copy2(REPO_ROOT / "system_files/usr/share/lyraster/os-release", src)
+            shutil.copy2(REPO_ROOT / "system_files/usr/lib/os-release", usr_lib)
+            os.symlink(usr_lib, dst)
+
+            sync_bin = REPO_ROOT / "system_files/usr/libexec/lyraster-os-release-sync"
+            env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "LYRASTER_OS_RELEASE_SRC": str(src),
+                "LYRASTER_OS_RELEASE_DST": str(dst),
+            }
+            res1 = subprocess.run(["bash", str(sync_bin)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertFalse(dst.is_symlink(), "/etc/os-release symlink must be replaced with regular file")
+            self.assertIn('VERSION="LYR-01 Arpeggio"', dst.read_text(encoding="utf-8"))
+            self.assertIn("ID=lyrasteros", dst.read_text(encoding="utf-8"))
+
+            # Simulate atomic bootc upgrade to LYR-02
+            src.write_text(
+                src.read_text(encoding="utf-8").replace("LYR-01", "LYR-02").replace("Arpeggio", "Nocturne"),
+                encoding="utf-8",
+            )
+            res2 = subprocess.run(["bash", str(sync_bin)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertIn('VERSION="LYR-02 Nocturne"', dst.read_text(encoding="utf-8"))
+
+    def test_lyraster_update_uses_bootc_status_json_with_sudo(self) -> None:
+        """lyraster update must check staged deployment via privileged bootc status --json."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            bindir = root / "bin"
+            bindir.mkdir(parents=True)
+            log_file = root / "bootc.log"
+            staged_flag = root / "staged"
+
+            make_stub(
+                bindir / "sudo",
+                f'echo "sudo $*" >> "{log_file}"\nexec "$@"\n',
+            )
+            make_stub(
+                bindir / "bootc",
+                f'''echo "bootc $*" >> "{log_file}"
+if [ "${{1:-}}" = "status" ] && [ "${{2:-}}" = "--json" ]; then
+  if [ -f "{staged_flag}" ]; then
+    echo '{{"status": {{"staged": {{"image": {{"image": "ghcr.io/lyraster/lyrasteros:lyr-02"}}}}}}}}'
+  else
+    echo '{{"status": {{"staged": null}}}}'
+  fi
+fi
+exit 0
+''',
+            )
+
+            cli = REPO_ROOT / "system_files/usr/bin/lyraster"
+            env = {"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(root)}
+
+            staged_flag.write_text("1", encoding="utf-8")
+            res_staged = subprocess.run([str(cli), "update"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res_staged.returncode, 0, res_staged.stderr)
+            self.assertIn("updated deployment is staged", res_staged.stdout)
+            calls = log_file.read_text(encoding="utf-8")
+            if os.geteuid() != 0:
+                self.assertIn("sudo bootc status --json", calls)
+
+            staged_flag.unlink()
+            res_clean = subprocess.run([str(cli), "update"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res_clean.returncode, 0, res_clean.stderr)
+            self.assertIn("System is up to date", res_clean.stdout)
+
+    def test_lyraster_curated_homebrew_readonly_uninstall_and_sha_check(self) -> None:
+        """lyraster-curated safely removes read-only git pack files and rejects corrupted Homebrew installer."""
+        import importlib.machinery
+        import importlib.util
+
+        curated_path = REPO_ROOT / "system_files/usr/bin/lyraster-curated"
+        loader = importlib.machinery.SourceFileLoader("lyraster_curated_mod", str(curated_path))
+        spec = importlib.util.spec_from_loader("lyraster_curated_mod", loader)
+        assert spec is not None
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            brew_dir = root / "linuxbrew/.linuxbrew"
+            pack_dir = brew_dir / "Homebrew/.git/objects/pack"
+            pack_dir.mkdir(parents=True)
+            ro_file = pack_dir / "pack-test.idx"
+            ro_file.write_bytes(b"pack")
+            ro_file.chmod(0o444)
+            pack_dir.chmod(0o555)
+
+            old_prefix = os.environ.get("LYRASTER_HOMEBREW_PREFIX")
+            os.environ["LYRASTER_HOMEBREW_PREFIX"] = str(brew_dir)
+            try:
+                ok, err = mod.run_app_action({"id": "homebrew", "kind": "homebrew", "ref": ""}, install=False)
+                self.assertTrue(ok, f"remove_tree_safe failed on read-only files: {err}")
+                self.assertFalse(brew_dir.exists())
+
+                # Verify tampered curl output fails SHA-256 verification
+                bindir = root / "bin"
+                bindir.mkdir(parents=True)
+                make_stub(
+                    bindir / "curl",
+                    'out=""\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = "-o" ]; then out="$2"; shift 2; continue; fi\n  shift\ndone\necho "tampered" > "$out"\nexit 0\n',
+                )
+                old_path = os.environ.get("PATH", "")
+                os.environ["PATH"] = f"{bindir}:/usr/bin:/bin"
+                try:
+                    ok2, err2 = mod.run_app_action({"id": "homebrew", "kind": "homebrew", "ref": ""}, install=True)
+                    self.assertFalse(ok2)
+                    self.assertIn("SHA-256", err2)
+                finally:
+                    os.environ["PATH"] = old_path
+            finally:
+                if old_prefix is None:
+                    os.environ.pop("LYRASTER_HOMEBREW_PREFIX", None)
+                else:
+                    os.environ["LYRASTER_HOMEBREW_PREFIX"] = old_prefix
+
+    def test_lyraster_niri_session_handles_fish_shell_safely(self) -> None:
+        """lyraster-niri-session must not pass bash printf %q syntax into fish when SHELL=/usr/bin/fish."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            bindir = root / "bin"
+            home = root / "home"
+            bindir.mkdir(parents=True)
+            home.mkdir(parents=True)
+            log_file = root / "niri_session.log"
+
+            fake_niri = bindir / "niri-session"
+            make_stub(fake_niri, f'echo "niri-session $* LANG=${{LANG:-}}" >> "{log_file}"\n')
+
+            wrap_src = (REPO_ROOT / "system_files/usr/libexec/lyraster-niri-session").read_text(encoding="utf-8")
+            wrap_patched = wrap_src.replace("/usr/bin/niri-session", str(fake_niri))
+            wrap = bindir / "lyraster-niri-session"
+            wrap.write_text(wrap_patched, encoding="utf-8")
+            wrap.chmod(0o755)
+
+            env = {
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "HOME": str(home),
+                "SHELL": "/usr/bin/fish",
+            }
+            res = subprocess.run(["bash", str(wrap)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, f"niri wrapper failed with fish SHELL: {res.stderr}")
+            self.assertIn("niri-session -l", log_file.read_text(encoding="utf-8"))
+
+    def test_session_init_unset_xdg_runtime_dir_avoids_predictable_tmp_paths(self) -> None:
+        """When XDG_RUNTIME_DIR is unset, lyraster-session-init must use a private mktemp dir, never /tmp/lyraster-*."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            home = root / "home"
+            bindir = root / "bin"
+            fake_tmp = root / "shared_tmp"
+            home.mkdir(parents=True)
+            bindir.mkdir(parents=True)
+            fake_tmp.mkdir(parents=True)
+
+            make_stub(bindir / "lyraster", "exit 0\n")
+            make_stub(bindir / "fcitx5", "exit 0\n")
+            make_stub(bindir / "noctalia", "exit 0\n")
+            make_stub(bindir / "pgrep", "exit 1\n")
+
+            sinit = REPO_ROOT / "system_files/usr/libexec/lyraster-session-init"
+            env = {
+                "HOME": str(home),
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "TMPDIR": str(fake_tmp),
+            }
+            res = subprocess.run(["bash", str(sinit)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((fake_tmp / "lyraster-noctalia.log").exists())
+            self.assertFalse((fake_tmp / "lyraster-arpeggio-played").exists())
+            private_dirs = list(fake_tmp.glob("lyraster-runtime.*"))
+            self.assertEqual(len(private_dirs), 1)
+            self.assertEqual(private_dirs[0].stat().st_mode & 0o777, 0o700)
 
     def test_lyraster_about_and_curated_cli_bilingual(self) -> None:
         about_bin = REPO_ROOT / "system_files/usr/bin/lyraster-about"

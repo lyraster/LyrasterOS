@@ -14,12 +14,43 @@ import subprocess
 import sys
 from pathlib import Path
 
-OS_NAME = "LyrasterOS"
-OS_VERSION = "LYR-01 Arpeggio"
+def _read_os_release() -> dict[str, str]:
+    candidates = [
+        Path(os.environ["LYRASTER_OS_RELEASE_FILE"])
+        if os.environ.get("LYRASTER_OS_RELEASE_FILE")
+        else Path("/etc/os-release"),
+        Path("/usr/share/lyraster/os-release"),
+        Path("/usr/lib/os-release"),
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        parsed: dict[str, str] = {}
+        try:
+            for raw_line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                val = val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                    val = val[1:-1]
+                if val:
+                    parsed[key.strip()] = val
+        except OSError:
+            continue
+        if parsed.get("NAME") or parsed.get("VERSION"):
+            return parsed
+    return {}
+
+
+_OS_RELEASE = _read_os_release()
+OS_NAME = _OS_RELEASE.get("NAME", "LyrasterOS")
+OS_VERSION = _OS_RELEASE.get("VERSION", "LYR-01 Arpeggio")
 DESKTOP_ENV = "Niri + Noctalia"
 LICENSE_TEXT = "GNU GPL v3.0"
-WEBSITE_URL = "https://lyraster.com"
-GITHUB_URL = "https://github.com/lyraster/LyrasterOS"
+WEBSITE_URL = _OS_RELEASE.get("HOME_URL", "https://lyraster.com")
+GITHUB_URL = _OS_RELEASE.get("DOCUMENTATION_URL", "https://github.com/lyraster/LyrasterOS")
 
 APP_ICON_PATH = Path("/usr/share/lyraster/branding/app-icon.png")
 MONOGRAM_PATH = Path("/usr/share/lyraster/branding/monogram.svg")

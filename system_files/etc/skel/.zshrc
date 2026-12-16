@@ -22,6 +22,7 @@ setopt INTERACTIVE_COMMENTS
 
 bindkey -e
 autoload -Uz compinit up-line-or-beginning-search down-line-or-beginning-search
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
 compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump"
 
 zle -N up-line-or-beginning-search
@@ -32,10 +33,10 @@ bindkey '^[[H' beginning-of-line
 bindkey '^[[F' end-of-line
 bindkey '^[[3~' delete-char
 
-# Optical Observatory / Conservatory friendly prompt
+# Optical Observatory / Conservatory adaptive prompt (uses Kitty ANSI palette)
 setopt PROMPT_SUBST
-PROMPT=$'%F{141}◆%f %B%n%b%F{244}@%m · %f%F{179}%~%f\n%F{141}❯%f '
-RPROMPT='%F{244}%(?..exit %? )%f'
+PROMPT=$'%F{magenta}◆%f %B%n%b%F{8}@%m · %f%F{yellow}%~%f\n%F{magenta}❯%f '
+RPROMPT='%F{8}%(?..exit %? )%f'
 
 alias ls='ls --color=auto'
 alias ll='ls -lah'

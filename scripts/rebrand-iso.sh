@@ -9,7 +9,30 @@ fi
 IN_ISO="$1"
 OUT_ISO="$2"
 ARCH="${3:-$(uname -m)}"
-NEW_VOLID="LYRASTEROS-LYR-01"
+
+read_os_release_var() {
+  local key="$1"
+  local fallback="$2"
+  local f line val
+  for f in /usr/share/lyraster/os-release /etc/os-release /usr/lib/os-release; do
+    [ -r "$f" ] || continue
+    line="$(grep -m1 "^${key}=" "$f" 2>/dev/null || true)"
+    if [ -n "$line" ]; then
+      val="${line#*=}"
+      val="${val#\"}"
+      val="${val%\"}"
+      if [ -n "$val" ]; then
+        printf '%s\n' "$val"
+        return 0
+      fi
+    fi
+  done
+  printf '%s\n' "$fallback"
+}
+
+OS_VERSION="${OS_VERSION:-$(read_os_release_var VERSION "LYR-01 Arpeggio")}"
+OS_VERSION_ID="${OS_VERSION_ID:-$(read_os_release_var IMAGE_VERSION "LYR-01")}"
+NEW_VOLID="${NEW_VOLID:-LYRASTEROS-${OS_VERSION_ID}}"
 BRAND_SVG="${BRAND_SVG:-/usr/share/lyraster/branding/brand-full.svg}"
 
 if [ ! -f "$IN_ISO" ]; then
@@ -47,10 +70,10 @@ cp "${PROD}/etc/security/pwquality.conf" "${PROD}/etc/security/pwquality.conf.d/
 cat > "${PROD}/.buildstamp" <<EOF
 [Main]
 Product=LyrasterOS
-Version=LYR-01 Arpeggio
+Version=${OS_VERSION}
 BugURL=https://github.com/lyraster/LyrasterOS/issues
 IsFinal=True
-UUID=LYRASTEROS-LYR-01-${ARCH}
+UUID=${NEW_VOLID}-${ARCH}
 EOF
 
 # Render Observatory dusk sidebar-bg.png (220x900) and topbar-bg.png (1920x64) with pure Python
@@ -171,11 +194,11 @@ rebrand_iso_file() {
   local local_file="${WORK}/extracted_$(echo "$iso_path" | tr '/' '_')"
   if xorriso -osirrox on -indev "$IN_ISO" -extract "$iso_path" "$local_file" >/dev/null 2>&1; then
     chmod u+w "$local_file"
-    python3 - "$local_file" "$OLD_VOLID" "$NEW_VOLID" "$iso_path" <<'PYEOF'
+    python3 - "$local_file" "$OLD_VOLID" "$NEW_VOLID" "$iso_path" "$OS_VERSION_ID" <<'PYEOF'
 import re
 import sys
 
-path, old_vol, new_vol, iso_path = sys.argv[1:5]
+path, old_vol, new_vol, iso_path, os_version_id = sys.argv[1:6]
 with open(path, "r", encoding="utf-8", errors="replace") as f:
     text = f.read()
 
@@ -201,13 +224,13 @@ if iso_path.endswith("grub.cfg") or iso_path.endswith("isolinux.cfg"):
         text,
     )
     text = re.sub(r"Rescue\s+a\s+(?:Fedora|LyrasterOS)[^\n'\"]*", "Rescue a LyrasterOS system", text)
-    text = re.sub(r"(?:Fedora(?:\s+Linux)?|LyrasterOS)\s+44", "LyrasterOS", text)
+    text = re.sub(r"(?:Fedora(?:\s+Linux)?|LyrasterOS)\s+[0-9]+", "LyrasterOS", text)
     text = re.sub(r"\b(CD)?LABEL=[^\s'\":]+", lambda m: f"{m.group(1) or ''}LABEL={new_vol}", text)
 elif iso_path == "/.treeinfo":
     text = re.sub(r"(?m)^family\s*=.*$", "family = LyrasterOS", text)
     text = re.sub(r"(?m)^name\s*=.*$", "name = LyrasterOS", text)
     text = re.sub(r"(?m)^short\s*=.*$", "short = LyrasterOS", text)
-    text = re.sub(r"(?m)^version\s*=.*$", "version = LYR-01", text)
+    text = re.sub(r"(?m)^version\s*=.*$", f"version = {os_version_id}", text)
 elif iso_path == "/.discinfo":
     lines = text.splitlines()
     if len(lines) >= 2:

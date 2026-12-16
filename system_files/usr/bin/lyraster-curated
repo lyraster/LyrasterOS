@@ -4,12 +4,16 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import locale
 import os
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -17,8 +21,15 @@ from typing import Any
 CATALOG_PATH = Path(
     os.environ.get("LYRASTER_CURATED_CATALOG", "/usr/share/lyraster/curated-apps.json")
 )
+LOCAL_FLATHUB_REPO = Path("/usr/share/lyraster/flathub.flatpakrepo")
 FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-HOMEBREW_INSTALL_URL = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+HOMEBREW_INSTALL_COMMIT = "d8ffea0653ca1f246393a66aeea69383e61ebdeb"
+HOMEBREW_INSTALL_URL = (
+    f"https://raw.githubusercontent.com/Homebrew/install/{HOMEBREW_INSTALL_COMMIT}/install.sh"
+)
+HOMEBREW_INSTALL_SHA256 = "1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
+
+_FLATPAK_LOCK = threading.Lock()
 
 
 ABOUT_BIN = "/usr/bin/lyraster-about"
@@ -95,12 +106,34 @@ def is_app_installed(app: dict[str, Any], installed_flatpaks: set[str]) -> bool:
 
 
 def ensure_user_flathub() -> None:
+    repo_source = str(LOCAL_FLATHUB_REPO) if LOCAL_FLATHUB_REPO.is_file() else FLATHUB_URL
     subprocess.run(
-        ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_URL],
+        ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", repo_source],
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def _remove_readonly_and_retry(func: Any, path: str, _exc: Any) -> None:
+    try:
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+    except OSError:
+        pass
+    parent = os.path.dirname(path)
+    if parent:
+        try:
+            os.chmod(parent, stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+        except OSError:
+            pass
+    func(path)
+
+
+def remove_tree_safe(target: Path) -> None:
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(target, onexc=_remove_readonly_and_retry)
+    else:
+        shutil.rmtree(target, onerror=_remove_readonly_and_retry)
 
 
 def run_app_action(app: dict[str, Any], install: bool) -> tuple[bool, str]:
@@ -110,42 +143,66 @@ def run_app_action(app: dict[str, Any], install: bool) -> tuple[bool, str]:
     if kind == "flatpak":
         if not shutil.which("flatpak"):
             return False, "flatpak is not installed"
-        if install:
-            ensure_user_flathub()
-            cmd = ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", ref]
-        else:
-            cmd = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", ref]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            return True, ""
-        # Fallback if app was installed system-wide
-        if not install:
-            res2 = subprocess.run(
-                ["flatpak", "uninstall", "-y", "--noninteractive", ref],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res2.returncode == 0:
+        with _FLATPAK_LOCK:
+            if install:
+                ensure_user_flathub()
+                cmd = ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", ref]
+            else:
+                cmd = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", ref]
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if res.returncode == 0:
                 return True, ""
-        msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip().splitlines()
-        return False, msg[-1] if msg else f"exit code {res.returncode}"
+            # Fallback if app was installed system-wide
+            if not install:
+                res2 = subprocess.run(
+                    ["flatpak", "uninstall", "-y", "--noninteractive", ref],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if res2.returncode == 0:
+                    return True, ""
+            msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip().splitlines()
+            return False, msg[-1] if msg else f"exit code {res.returncode}"
 
     if kind == "homebrew":
+        brew_dir = Path(os.environ.get("LYRASTER_HOMEBREW_PREFIX", "/home/linuxbrew/.linuxbrew"))
         if install:
+            if not shutil.which("curl"):
+                return False, "curl is not installed"
+            if brew_dir.exists() and not os.access(brew_dir, os.W_OK):
+                return False, f"no write permission to {brew_dir} (wheel group membership required)"
             env = os.environ.copy()
             env["NONINTERACTIVE"] = "1"
-            cmd = ["bash", "-c", f"curl -fsSL '{HOMEBREW_INSTALL_URL}' | bash"]
-            res = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+            with tempfile.TemporaryDirectory(prefix="lyraster-brew-") as tmpdir:
+                installer = Path(tmpdir) / "install.sh"
+                dl = subprocess.run(
+                    ["curl", "-fsSL", "--retry", "3", "-o", str(installer), HOMEBREW_INSTALL_URL],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if dl.returncode != 0:
+                    msg = (dl.stderr or dl.stdout or f"curl exit {dl.returncode}").strip().splitlines()
+                    return False, msg[-1] if msg else f"curl exit {dl.returncode}"
+                actual_sha = hashlib.sha256(installer.read_bytes()).hexdigest()
+                if actual_sha != HOMEBREW_INSTALL_SHA256:
+                    return False, "Homebrew installer SHA-256 verification failed"
+                res = subprocess.run(
+                    ["bash", str(installer)],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
             if res.returncode == 0:
                 return True, ""
             msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip().splitlines()
             return False, msg[-1] if msg else f"exit code {res.returncode}"
         else:
-            brew_dir = Path("/home/linuxbrew/.linuxbrew")
             if brew_dir.exists():
                 try:
-                    shutil.rmtree(brew_dir)
+                    remove_tree_safe(brew_dir)
                     return True, ""
                 except OSError as exc:
                     return False, str(exc)
@@ -193,12 +250,12 @@ def run_gui() -> int:
 
             for grp in self._groups:
                 pref_group = Adw.PreferencesGroup()
-                pref_group.set_title(grp["title_zh"] if zh else grp["title_en"])
+                pref_group.set_title(GLib.markup_escape_text(grp["title_zh"] if zh else grp["title_en"]))
                 for item in grp.get("apps", []):
                     app_id = item["id"]
                     row = Adw.ActionRow()
-                    row.set_title(item["name"])
-                    row.set_subtitle(item["summary_zh"] if zh else item["summary_en"])
+                    row.set_title(GLib.markup_escape_text(item["name"]))
+                    row.set_subtitle(GLib.markup_escape_text(item["summary_zh"] if zh else item["summary_en"]))
 
                     box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                     box.set_valign(Gtk.Align.CENTER)
@@ -324,11 +381,25 @@ def run_gui() -> int:
             win.present()
 
     application = LyrasterCuratedApp()
-    return int(application.run(sys.argv))
+    return int(application.run([sys.argv[0]]))
 
 
-def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1] in ("--list", "list"):
+def main(argv: list[str] | None = None) -> int:
+    raw_args = sys.argv[1:] if argv is None else argv
+    if raw_args == ["list"]:
+        raw_args = ["--list"]
+
+    parser = argparse.ArgumentParser(
+        prog="lyraster-curated",
+        description="Lyraster Curated app installer (GTK4 GUI when invoked without arguments).",
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--list", action="store_true", help="List all curated apps and installation status.")
+    group.add_argument("--install", metavar="ID", help="Install a curated app by ID.")
+    group.add_argument("--remove", metavar="ID", help="Uninstall a curated app by ID.")
+    args = parser.parse_args(raw_args)
+
+    if args.list:
         zh = is_zh_locale()
         installed_fp = get_installed_flatpaks()
         for grp in load_catalog():
@@ -338,9 +409,9 @@ def main() -> int:
                 summary = item["summary_zh"] if zh else item["summary_en"]
                 print(f"  {item['id']:<14} {item['name']:<14} ({state}) - {summary}")
         return 0
-    if len(sys.argv) >= 3 and sys.argv[1] in ("--install", "--remove"):
-        target_id = sys.argv[2].strip().lower()
-        do_install = sys.argv[1] == "--install"
+    if args.install or args.remove:
+        target_id = (args.install or args.remove).strip().lower()
+        do_install = bool(args.install)
         for grp in load_catalog():
             for item in grp.get("apps", []):
                 if item["id"] == target_id:

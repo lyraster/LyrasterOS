@@ -1,0 +1,54 @@
+# LyrasterOS Yazi Theme — Conservatory Palette (Light)
+
+[mgr]
+cwd = { fg = "#bd8042" }
+hovered = { fg = "#1e182b", bg = "#ece6f5", bold = true }
+preview_hovered = { underline = true }
+
+find_keyword = { fg = "#bd8042", bold = true }
+find_position = { fg = "#6e4ec2", bg = "reset" }
+
+marker_copied = { fg = "#3e7a58", bg = "#3e7a58" }
+marker_cut = { fg = "#b8445c", bg = "#b8445c" }
+marker_marked = { fg = "#6e4ec2", bg = "#6e4ec2" }
+marker_selected = { fg = "#bd8042", bg = "#bd8042" }
+
+tab_active = { fg = "#fcfafe", bg = "#6e4ec2", bold = true }
+tab_inactive = { fg = "#635a7a", bg = "#f6f3fa" }
+tab_width = 1
+
+border_symbol = "│"
+border_style = { fg = "#857ba0" }
+
+[status]
+separator_open = ""
+separator_close = ""
+separator_style = { fg = "#ece6f5", bg = "#ece6f5" }
+
+mode_normal = { fg = "#fcfafe", bg = "#6e4ec2", bold = true }
+mode_select = { fg = "#fcfafe", bg = "#bd8042", bold = true }
+mode_unset = { fg = "#fcfafe", bg = "#b8445c", bold = true }
+
+progress_label = { fg = "#1e182b", bold = true }
+progress_normal = { fg = "#6e4ec2", bg = "#ece6f5" }
+progress_error = { fg = "#b8445c", bg = "#ece6f5" }
+
+[select]
+border = { fg = "#6e4ec2" }
+active = { fg = "#482c8f", bold = true }
+inactive = { fg = "#4c4460" }
+
+[input]
+border = { fg = "#6e4ec2" }
+title = { fg = "#482c8f" }
+value = { fg = "#1e182b" }
+selected = { bg = "#ece6f5" }
+
+[filetype]
+rules = [
+  { mime = "image/*", fg = "#bd8042" },
+  { mime = "video/*", fg = "#6e4ec2" },
+  { mime = "audio/*", fg = "#482c8f" },
+  { mime = "application/{zip,gzip,x-tar,x-bzip2,x-xz,x-7z-compressed,zstd}", fg = "#b8445c" },
+  { name = "*/", fg = "#6e4ec2", bold = true },
+]

@@ -82,8 +82,18 @@ fun boot_progress_callback(duration, progress) {
 Plymouth.SetBootProgressFunction(boot_progress_callback);
 
 # LUKS / password prompt fallback without requiring Pango in initramfs
+lock_prompt_img = Image("lock-prompt.png");
+lock_prompt_sprite = Sprite(lock_prompt_img);
+lock_prompt_x = screen_x + (screen_w - lock_prompt_img.GetWidth()) / 2;
+lock_prompt_y = screen_y + Math.Int(screen_h * 0.72) - (lock_prompt_img.GetHeight() / 2);
+lock_prompt_sprite.SetX(lock_prompt_x);
+lock_prompt_sprite.SetY(lock_prompt_y);
+lock_prompt_sprite.SetZ(11);
+lock_prompt_sprite.SetOpacity(0.0);
+
 global.bullet_sprites = [];
 fun display_password_callback(prompt, bullets) {
+  lock_prompt_sprite.SetOpacity(0.96);
   for (i = 0; i < 32; i++) {
     if (global.bullet_sprites[i]) {
       global.bullet_sprites[i].SetOpacity(0.0);
@@ -91,12 +101,11 @@ fun display_password_callback(prompt, bullets) {
   }
   if (bullets <= 0) return;
   count = bullets;
-  if (count > 24) count = 24;
+  if (count > 20) count = 20;
   dot_size = 6;
   spacing = 12;
-  total_w = count * spacing - (spacing - dot_size);
-  start_x = screen_x + (screen_w - total_w) / 2;
-  dot_y = screen_y + Math.Int(screen_h * 0.74);
+  start_x = lock_prompt_x + 52;
+  dot_y = lock_prompt_y + (lock_prompt_img.GetHeight() - dot_size) / 2;
   for (i = 0; i < count; i++) {
     if (!global.bullet_sprites[i]) {
       global.bullet_sprites[i] = Sprite(violet_chip.Scale(dot_size, dot_size));
@@ -104,12 +113,13 @@ fun display_password_callback(prompt, bullets) {
     }
     global.bullet_sprites[i].SetX(start_x + i * spacing);
     global.bullet_sprites[i].SetY(dot_y);
-    global.bullet_sprites[i].SetOpacity(0.90);
+    global.bullet_sprites[i].SetOpacity(0.92);
   }
 }
 Plymouth.SetDisplayPasswordFunction(display_password_callback);
 
 fun display_normal_callback() {
+  lock_prompt_sprite.SetOpacity(0.0);
   for (i = 0; i < 32; i++) {
     if (global.bullet_sprites[i]) {
       global.bullet_sprites[i].SetOpacity(0.0);
@@ -123,5 +133,6 @@ fun quit_callback() {
   brand_sprite.SetOpacity(0.0);
   fill_sprite.SetOpacity(0.0);
   track_sprite.SetOpacity(0.0);
+  lock_prompt_sprite.SetOpacity(0.0);
 }
 Plymouth.SetQuitFunction(quit_callback);

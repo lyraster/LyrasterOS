@@ -1,0 +1,14 @@
+[Unit]
+Description=LyrasterOS Runtime os-release Synchronization
+DefaultDependencies=no
+After=local-fs.target
+Before=greetd.service multi-user.target
+ConditionPathExists=/usr/share/lyraster/os-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lyraster-os-release-sync
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

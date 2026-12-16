@@ -7,17 +7,24 @@ set -euo pipefail
 # Match niri-session's login-shell initialization first so /etc/profile.d/* loads,
 # then re-apply /etc/locale.conf below (Fedora's /etc/profile.d/lang.sh downgrades
 # CJK/RTL locales to en_US.UTF-8 when invoked on /dev/tty1 with TERM=linux).
-if [ "${1:-}" != "-l" ] && [ -n "${SHELL:-}" ] && grep -qxF "$SHELL" /etc/shells 2>/dev/null; then
-  case "$SHELL" in
-    *false|*nologin) ;;
-    *)
-      if [ "$#" -gt 0 ]; then
-        exec bash -c 'exec -l "$1" -c "$2"' _ "$SHELL" "$(printf '%q ' "$0" -l "$@")"
-      else
-        exec bash -c 'exec -l "$1" -c "$2"' _ "$SHELL" "$(printf '%q ' "$0" -l)"
-      fi
-      ;;
-  esac
+# Use a POSIX login shell for profile loading so non-POSIX shells (e.g. fish)
+# never fail on bash printf %q quoting or skip /etc/profile.d/*.
+if [ "${1:-}" != "-l" ]; then
+  LOGIN_SHELL="/bin/bash"
+  if [ -n "${SHELL:-}" ] && grep -qxF "$SHELL" /etc/shells 2>/dev/null; then
+    case "$(basename "$SHELL")" in
+      sh|bash|zsh|dash|ksh|mksh)
+        LOGIN_SHELL="$SHELL"
+        ;;
+    esac
+  fi
+  if [ -x "$LOGIN_SHELL" ]; then
+    if [ "$#" -gt 0 ]; then
+      exec bash -c 'exec -l "$1" -c "$2"' _ "$LOGIN_SHELL" "$(printf '%q ' "$0" -l "$@")"
+    else
+      exec bash -c 'exec -l "$1" -c "$2"' _ "$LOGIN_SHELL" "$(printf '%q ' "$0" -l)"
+    fi
+  fi
 fi
 
 if [ "${1:-}" = "-l" ]; then

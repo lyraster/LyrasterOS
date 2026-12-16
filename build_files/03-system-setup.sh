@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=build_files/sources.env
+source "${SCRIPT_DIR}/sources.env"
+
 # Enable core systemd services and graphical boot target
 systemctl enable -f greetd.service
 systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
+systemctl enable firewalld.service
 systemctl enable power-profiles-daemon.service
 systemctl enable qemu-guest-agent.service
+systemctl enable lyraster-os-release-sync.service
 systemctl enable lyraster-firstboot-autologin.service
 systemctl set-default graphical.target
 
@@ -21,21 +27,29 @@ else
     printf 'SHELL=/usr/bin/zsh\n' > /etc/default/useradd
 fi
 
-# Configure Flathub declaratively without touching /var/lib/flatpak (bootc lint hygiene)
-mkdir -p /etc/flatpak/remotes.d
+# Bundle verified Flathub repo descriptor in immutable /usr so lyraster-session-init
+# seeds a single unified --user Flathub remote offline without touching /var/lib/flatpak
+# or creating a conflicting system-wide remote in /etc/flatpak/remotes.d.
+mkdir -p /usr/share/lyraster
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-    https://dl.flathub.org/repo/flathub.flatpakrepo \
-    -o /etc/flatpak/remotes.d/flathub.flatpakrepo
+    "${FLATHUB_REPO_URL}" \
+    -o /usr/share/lyraster/flathub.flatpakrepo
+printf '%s  %s\n' "${FLATHUB_REPO_SHA256}" /usr/share/lyraster/flathub.flatpakrepo | sha256sum -c -
+rm -f /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 # Set Lyraster Plymouth boot theme and rebuild bootc initramfs (--no-hostonly)
 plymouth-set-default-theme lyraster
-kver=$(ls /usr/lib/modules | head -n1)
-test -n "$kver"
+mapfile -t kvers < <(find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V)
+if [ "${#kvers[@]}" -eq 0 ]; then
+    echo "Error: no kernel module directory found in /usr/lib/modules" >&2
+    exit 1
+fi
+if [ "${#kvers[@]}" -gt 1 ]; then
+    echo "Warning: multiple kernel directories in /usr/lib/modules: ${kvers[*]}" >&2
+fi
+kver="${kvers[-1]}"
 env DRACUT_NO_XATTR=1 dracut --no-hostonly -vf "/usr/lib/modules/$kver/initramfs.img" "$kver"
 
 # Refresh hicolor icon cache for preinstalled and custom LyrasterOS icons
 gtk-update-icon-cache -f /usr/share/icons/hicolor || true
 gtk4-update-icon-cache -f /usr/share/icons/hicolor || true
-
-# Clean caches and temporary runtime directories without removing RPM databases
-rm -rf /var/cache/* /var/log/* /var/lib/dnf/* /tmp/* /var/tmp/*

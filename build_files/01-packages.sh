@@ -61,6 +61,11 @@ dnf -y install \
     jq \
     python3 \
     unzip \
+    file \
+    procps-ng \
+    xdg-user-dirs \
+    firewalld \
+    zram-generator-defaults \
     mesa-dri-drivers \
     mesa-vulkan-drivers \
     vulkan-loader \
@@ -116,4 +121,4 @@ dnf -y install \
     adwaita-icon-theme \
     papirus-icon-theme
 
-dnf clean all
+# Keep DNF metadata warm for 05-clash-verge.sh (which runs dnf5 clean all)

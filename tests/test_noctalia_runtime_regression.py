@@ -90,11 +90,20 @@ class TestNoctaliaRuntimeRegressions(unittest.TestCase):
                 (noctalia_xdg / "config.toml").read_text(encoding="utf-8"),
             )
 
-            # Existing user customization must be preserved on subsequent runs
+            # Simulate atomic OTA update of /etc/xdg/noctalia/config.toml when user has NOT edited local copy
+            updated_stock = (noctalia_xdg / "config.toml").read_text(encoding="utf-8") + "\n# ota-default-v2\n"
+            (noctalia_xdg / "config.toml").write_text(updated_stock, encoding="utf-8")
+            res_ota = subprocess.run(["bash", str(sinit)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res_ota.returncode, 0, res_ota.stderr)
+            self.assertIn("# ota-default-v2", user_cfg.read_text(encoding="utf-8"))
+
+            # Existing user customization must be preserved on subsequent OTA updates
             user_cfg.write_text('# user customized\n[shell]\nfont_family = "Inter"\n', encoding="utf-8")
+            (noctalia_xdg / "config.toml").write_text(updated_stock + "# ota-default-v3\n", encoding="utf-8")
             res2 = subprocess.run(["bash", str(sinit)], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(res2.returncode, 0, res2.stderr)
             self.assertIn('# user customized', user_cfg.read_text(encoding="utf-8"))
+            self.assertNotIn('# ota-default-v3', user_cfg.read_text(encoding="utf-8"))
 
     def test_noctalia_config_disables_setup_wizard(self) -> None:
         """Noctalia v5 defaults shell.setup_wizard_enabled=true; LyrasterOS must disable it."""

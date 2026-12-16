@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CURRENT_USER="${USER:-$(id -un)}"
+CURRENT_UID="$(id -u)"
 XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 CONFIG_DIR="${XDG_CONF}/lyraster"
 GTK3_DIR="${XDG_CONF}/gtk-3.0"
@@ -9,10 +9,18 @@ GTK4_DIR="${XDG_CONF}/gtk-4.0"
 NOCTALIA_DIR="${XDG_CONF}/noctalia"
 NOCTALIA_PALETTES_DIR="${NOCTALIA_DIR}/palettes"
 FCITX5_DIR="${XDG_CONF}/fcitx5"
-RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 
 NOCTALIA_XDG_DIR="/etc/xdg/noctalia"
 SKEL_DIR="/etc/skel"
+SHARE_DIR="/usr/share/lyraster"
+
+# Never write predictable filenames into shared /tmp when XDG_RUNTIME_DIR is unset
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "${XDG_RUNTIME_DIR}" ] && [ -w "${XDG_RUNTIME_DIR}" ]; then
+  RUNTIME_DIR="${XDG_RUNTIME_DIR}"
+else
+  RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lyraster-runtime.XXXXXX")"
+  chmod 700 "${RUNTIME_DIR}"
+fi
 
 load_locale_file() {
   local file="$1"
@@ -60,6 +68,55 @@ load_locale_file() {
   done < "$file"
 }
 
+file_sha256() {
+  local target="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$target" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$target" | awk '{print $1}'
+  else
+    python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$target"
+  fi
+}
+
+# Seed or refresh a managed template file in ~/.config only when absent OR when
+# the user's copy still matches the previously seeded stock checksum (so OTA
+# upgrades deliver new defaults without ever clobbering user customizations).
+sync_managed_config() {
+  local src="$1"
+  local dst="$2"
+  local hash_file="$3"
+  [ -f "$src" ] || return 0
+
+  local src_hash
+  src_hash="$(file_sha256 "$src")"
+
+  if [ ! -e "$dst" ]; then
+    mkdir -p "$(dirname "$dst")"
+    cp "$src" "$dst"
+    printf '%s\n' "$src_hash" > "$hash_file"
+    return 0
+  fi
+
+  [ -f "$dst" ] && [ ! -L "$dst" ] || return 0
+  local dst_hash
+  dst_hash="$(file_sha256 "$dst")"
+
+  if [ "$dst_hash" = "$src_hash" ]; then
+    printf '%s\n' "$src_hash" > "$hash_file"
+    return 0
+  fi
+
+  if [ -f "$hash_file" ]; then
+    local prev_hash
+    prev_hash="$(tr -d '[:space:]' < "$hash_file")"
+    if [ -n "$prev_hash" ] && [ "$dst_hash" = "$prev_hash" ]; then
+      cp "$src" "$dst"
+      printf '%s\n' "$src_hash" > "$hash_file"
+    fi
+  fi
+}
+
 load_locale_file "/etc/locale.conf"
 load_locale_file "${XDG_CONF}/locale.conf"
 load_locale_file "${HOME}/.i18n"
@@ -88,6 +145,10 @@ mkdir -p \
   "${FCITX5_DIR}/conf" \
   "$HOME/Pictures/Screenshots"
 
+if command -v xdg-user-dirs-update >/dev/null 2>&1; then
+  xdg-user-dirs-update >/dev/null 2>&1 || true
+fi
+
 THEME_FILE="${CONFIG_DIR}/theme"
 AUDIO_FILE="${CONFIG_DIR}/audio"
 
@@ -111,13 +172,15 @@ if [ "$AUDIO_STATE" != "on" ] && [ "$AUDIO_STATE" != "off" ]; then
   printf '%s\n' "$AUDIO_STATE" > "$AUDIO_FILE"
 fi
 
-if [ ! -e "${NOCTALIA_DIR}/config.toml" ] && [ -f "${NOCTALIA_XDG_DIR}/config.toml" ]; then
-  cp "${NOCTALIA_XDG_DIR}/config.toml" "${NOCTALIA_DIR}/config.toml"
-fi
+sync_managed_config \
+  "${NOCTALIA_XDG_DIR}/config.toml" \
+  "${NOCTALIA_DIR}/config.toml" \
+  "${CONFIG_DIR}/noctalia-config.sha256"
 
-if [ ! -e "${NOCTALIA_PALETTES_DIR}/Lyraster.json" ] && [ -f "${NOCTALIA_XDG_DIR}/palettes/Lyraster.json" ]; then
-  cp "${NOCTALIA_XDG_DIR}/palettes/Lyraster.json" "${NOCTALIA_PALETTES_DIR}/Lyraster.json"
-fi
+sync_managed_config \
+  "${NOCTALIA_XDG_DIR}/palettes/Lyraster.json" \
+  "${NOCTALIA_PALETTES_DIR}/Lyraster.json" \
+  "${CONFIG_DIR}/noctalia-palette.sha256"
 
 if [ ! -e "${FCITX5_DIR}/profile" ] && [ -f "${SKEL_DIR}/.config/fcitx5/profile" ]; then
   cp "${SKEL_DIR}/.config/fcitx5/profile" "${FCITX5_DIR}/profile"
@@ -127,29 +190,69 @@ if [ ! -e "${FCITX5_DIR}/conf/pinyin.conf" ] && [ -f "${SKEL_DIR}/.config/fcitx5
   cp "${SKEL_DIR}/.config/fcitx5/conf/pinyin.conf" "${FCITX5_DIR}/conf/pinyin.conf"
 fi
 
+# Seed unified --user Flathub remote offline from immutable /usr descriptor
+if command -v flatpak >/dev/null 2>&1 && [ -f "${SHARE_DIR}/flathub.flatpakrepo" ]; then
+  flatpak remote-add --user --if-not-exists flathub "${SHARE_DIR}/flathub.flatpakrepo" >/dev/null 2>&1 || true
+fi
+
 if command -v lyraster >/dev/null 2>&1; then
   lyraster theme "$MODE" --no-noctalia >/dev/null 2>&1 || true
 fi
 
-if [ -x /usr/libexec/polkit-mate-authentication-agent-1 ]; then
-  if ! pgrep -u "$CURRENT_USER" -f polkit-mate-authentication-agent-1 >/dev/null 2>&1; then
-    /usr/libexec/polkit-mate-authentication-agent-1 >/dev/null 2>&1 &
+# Prefer systemd --user supervision (auto-restart on crash, clean stop on logout);
+# fall back to direct background launch in minimal/non-systemd environments.
+USE_SYSTEMD_USER=0
+if command -v systemctl >/dev/null 2>&1 \
+  && systemctl --user is-system-running >/dev/null 2>&1 \
+  && systemctl --user cat lyraster-desktop.target >/dev/null 2>&1; then
+  USE_SYSTEMD_USER=1
+fi
+
+if [ "$USE_SYSTEMD_USER" -eq 1 ]; then
+  systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DISPLAY NIRI_SOCKET >/dev/null 2>&1 || true
+  systemctl --user start --no-block lyraster-desktop.target >/dev/null 2>&1 || true
+else
+  if [ -x /usr/libexec/polkit-mate-authentication-agent-1 ]; then
+    if ! pgrep -u "$CURRENT_UID" -f polkit-mate-authentication-agent-1 >/dev/null 2>&1; then
+      /usr/libexec/polkit-mate-authentication-agent-1 >/dev/null 2>&1 &
+    fi
+  fi
+
+  if command -v fcitx5 >/dev/null 2>&1; then
+    if ! pgrep -u "$CURRENT_UID" -x fcitx5 >/dev/null 2>&1; then
+      fcitx5 -d >/dev/null 2>&1 &
+    fi
+  fi
+
+  if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
+    if ! pgrep -u "$CURRENT_UID" -f "wl-paste --watch cliphist store" >/dev/null 2>&1; then
+      wl-paste --watch cliphist store >/dev/null 2>&1 &
+    fi
+  fi
+
+  if command -v noctalia >/dev/null 2>&1; then
+    if ! pgrep -u "$CURRENT_UID" -x noctalia >/dev/null 2>&1; then
+      noctalia >"${RUNTIME_DIR}/lyraster-noctalia.log" 2>&1 &
+    fi
   fi
 fi
 
-if command -v fcitx5 >/dev/null 2>&1; then
-  if ! pgrep -u "$CURRENT_USER" -x fcitx5 >/dev/null 2>&1; then
-    fcitx5 -d >/dev/null 2>&1 &
-  fi
+# If saved theme differs from Noctalia default (e.g. switched offline/TTY), reconcile once IPC is ready
+if [ "$MODE" = "conservatory" ] && command -v noctalia >/dev/null 2>&1 && command -v lyraster >/dev/null 2>&1; then
+  (
+    i=0
+    while [ "$i" -lt 25 ]; do
+      if noctalia msg theme-mode-set light >/dev/null 2>&1; then
+        lyraster theme-sync light >/dev/null 2>&1 || true
+        break
+      fi
+      sleep 0.2
+      i=$((i + 1))
+    done
+  ) &
 fi
 
-if command -v noctalia >/dev/null 2>&1; then
-  if ! pgrep -u "$CURRENT_USER" -x noctalia >/dev/null 2>&1; then
-    noctalia >"${RUNTIME_DIR}/lyraster-noctalia.log" 2>&1 &
-  fi
-fi
-
-ARPEGGIO_WAV="/usr/share/lyraster/audio/arpeggio.wav"
+ARPEGGIO_WAV="${SHARE_DIR}/audio/arpeggio.wav"
 PLAYED_MARKER="${RUNTIME_DIR}/lyraster-arpeggio-played"
 
 if [ "$AUDIO_STATE" = "on" ] && [ -f "$ARPEGGIO_WAV" ] && [ ! -e "$PLAYED_MARKER" ]; then

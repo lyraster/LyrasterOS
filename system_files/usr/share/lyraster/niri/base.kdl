@@ -24,9 +24,9 @@ input {
     }
 }
 
-spawn-at-startup "xwayland-satellite"
+// Niri 25.08+ natively spawns xwayland-satellite on demand and exports DISPLAY.
+// Core desktop daemons (noctalia, fcitx5, polkit, cliphist) are supervised via systemd --user.
 spawn-at-startup "/usr/libexec/lyraster-session-init"
-spawn-at-startup "sh" "-c" "wl-paste --watch cliphist store"
 
 debug {
     honor-xdg-activation-with-invalid-serial

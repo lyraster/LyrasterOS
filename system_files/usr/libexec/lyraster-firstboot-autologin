@@ -2,45 +2,15 @@
 set -euo pipefail
 
 GREETD_CONF="/etc/greetd/config.toml"
-OS_RELEASE_FILE="/etc/os-release"
 STATE_DIR="/var/lib/lyraster"
 STATE_FILE="${STATE_DIR}/autologin-configured"
+OSTREE_MARKER="${LYRASTER_OSTREE_MARKER:-/run/ostree-booted}"
 
 mkdir -p /etc/greetd "${STATE_DIR}"
 
-TMP_OS_RELEASE=""
 TMP_CONF=""
 TMP_FSTAB=""
-trap 'rm -f "${TMP_OS_RELEASE:-}" "${TMP_CONF:-}" "${TMP_FSTAB:-}"' EXIT
-
-# Publish clean LyrasterOS runtime identity in /etc/os-release (keeps /usr/lib/os-release
-# compatible with bootc-image-builder while eliminating upstream version leaks at runtime).
-# Note: /etc/os-release ships as a symlink to read-only ../usr/lib/os-release on bootc,
-# so write atomically via mktemp + mv to replace the symlink instead of following it.
-TMP_OS_RELEASE="$(mktemp "$(dirname "$OS_RELEASE_FILE")/.os-release.XXXXXX")"
-cat > "$TMP_OS_RELEASE" <<'EOF'
-NAME="LyrasterOS"
-VERSION="LYR-01 Arpeggio"
-RELEASE_TYPE=stable
-ID=lyrasteros
-ID_LIKE=fedora
-VERSION_ID="LYR-01"
-VERSION_CODENAME="Arpeggio"
-PRETTY_NAME="LyrasterOS"
-VARIANT="LYR-01 Arpeggio"
-VARIANT_ID=lyraster
-IMAGE_ID="lyrasteros"
-IMAGE_VERSION="LYR-01"
-ANSI_COLOR="38;2;167;139;250"
-LOGO=lyraster
-HOME_URL="https://lyraster.com"
-DOCUMENTATION_URL="https://github.com/lyraster/LyrasterOS"
-SUPPORT_URL="https://github.com/lyraster/LyrasterOS/issues"
-BUG_REPORT_URL="https://github.com/lyraster/LyrasterOS/issues"
-EOF
-chmod 0644 "$TMP_OS_RELEASE"
-mv -f "$TMP_OS_RELEASE" "$OS_RELEASE_FILE"
-restorecon "$OS_RELEASE_FILE" >/dev/null 2>&1 || true
+trap 'rm -f "${TMP_CONF:-}" "${TMP_FSTAB:-}"' EXIT
 
 detect_greeter_user() {
   if id -u greetd >/dev/null 2>&1; then
@@ -86,26 +56,33 @@ user = "${DETECTED_USER}"
 EOF
   chmod 0644 "$TMP_CONF"
   mv -f "$TMP_CONF" "$GREETD_CONF"
+  TMP_CONF=""
   : > "$STATE_FILE"
 
+  # Default first human user's login shell to zsh only if it is still unset or default bash
   if command -v usermod >/dev/null 2>&1; then
     CURRENT_SHELL="$(getent passwd "$DETECTED_USER" 2>/dev/null | awk -F: '{print $7}' || true)"
-    if [ "$CURRENT_SHELL" != "/usr/bin/zsh" ]; then
-      usermod -s /usr/bin/zsh "$DETECTED_USER" || true
-    fi
+    case "$CURRENT_SHELL" in
+      ""|/bin/bash|/usr/bin/bash)
+        usermod -s /usr/bin/zsh "$DETECTED_USER" || true
+        ;;
+    esac
   fi
 else
   chmod 0644 "$TMP_CONF"
   mv -f "$TMP_CONF" "$GREETD_CONF"
+  TMP_CONF=""
 fi
 
-# Remove Anaconda's redundant `/` entry from /etc/fstab so systemd-remount-fs succeeds
-if [ -f /etc/fstab ]; then
+# Fallback: remove Anaconda's redundant `/` entry from /etc/fstab on OSTree/bootc boots
+# if the installer kickstart %post did not already strip it.
+if [ -e "$OSTREE_MARKER" ] && [ -f /etc/fstab ]; then
   TMP_FSTAB="$(mktemp /etc/.fstab.XXXXXX)"
   awk '!(NF >= 2 && $0 !~ /^[[:space:]]*#/ && $2 == "/")' /etc/fstab > "$TMP_FSTAB"
   if ! cmp -s /etc/fstab "$TMP_FSTAB"; then
     chmod 0644 "$TMP_FSTAB"
     mv -f "$TMP_FSTAB" /etc/fstab
+    TMP_FSTAB=""
     restorecon /etc/fstab >/dev/null 2>&1 || true
     if [ -d /run/systemd/system ]; then
       systemctl daemon-reload >/dev/null 2>&1 || true
@@ -113,5 +90,6 @@ if [ -f /etc/fstab ]; then
     fi
   else
     rm -f "$TMP_FSTAB"
+    TMP_FSTAB=""
   fi
 fi

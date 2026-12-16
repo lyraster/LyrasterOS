@@ -24,8 +24,8 @@ LyrasterOS builds declaratively from a single `Containerfile` into multi-archite
 | **Compositor** | **Niri** (scrollable tiling) | Native dynamic numeric workspaces (`Mod + 1..9`), clean 1px focus ring and border geometry, startup hotkey overlay skipped (`skip-at-startup`, on-demand via `Super + Shift + /`) |
 | **Desktop Shell** | **Noctalia Shell** (v5) | Minimal borderless top bar, top-left attached Launcher, top-right Control Center with native `lyraster/about` shortcut tile, clipboard history, settings, lock screen, and `noctalia-backdrop` overview integration (Dock off by default) |
 | **Original Wallpapers** | 4K original lossless PNGs (All Rights Reserved, see [ASSETS-LICENSE.md](ASSETS-LICENSE.md)) | Procedural 3840×2160 Observatory Arc `observatory.png` (dark) and `conservatory.png` (light) synchronized with Noctalia theme switching |
-| **Live Dual Themes** | **Observatory** (dark, default) / **Conservatory** (light) | Synchronized live across Noctalia, Niri, Kitty, GTK3/GTK4 (Nautilus), and Firefox |
-| **Input Method** | **`fcitx5`** + Chinese Pinyin | Preconfigured Wayland `XMODIFIERS`/`QT_IM_MODULE`/`SDL_IM_MODULE` environment with `fcitx5-chinese-addons` (`keyboard-us` + `pinyin`) and silent first-run (`FirstRun=False`, no cloud-pinyin popup) |
+| **Live Dual Themes** | **Observatory** (dark, default) / **Conservatory** (light) | Synchronized live across Noctalia, Niri, Kitty, Yazi, GTK3/GTK4 (Nautilus), and Firefox |
+| **Input Method** | **`fcitx5`** + Chinese Pinyin | Preconfigured Wayland `XMODIFIERS`/`QT_IM_MODULES=wayland;fcitx`/`SDL_IM_MODULE` environment with `fcitx5-chinese-addons` (`keyboard-us` + `pinyin`) and silent first-run (`FirstRun=False`, no cloud-pinyin popup) |
 | **Typography** | Offline editorial font stack | `Cormorant Garamond`, `DM Sans`, `JetBrains Mono`, `Noto Sans/Serif CJK SC`, `Noto Emoji` |
 | **Terminal & Shells** | **Kitty** + **`zsh`** (default) + **`fish`** | Subtle Kitty `0.80` background translucency, dynamic hostname prompts (`@%m` / `prompt_hostname`), rose-red root Bash prompt, Kitty remote-control live recoloring, and `fastfetch` with Lyraster monogram |
 | **Desktop & Apps** | Slimmed base + **Lyraster Curated** | Lean base (`firefox`, `nautilus`, `file-roller`, `loupe`, `gnome-text-editor`, `gnome-calculator`, silent `clash-verge` preinstall with `setcap` TUN capabilities & Wayland VM config) + **Lyraster Curated** (`lyraster-curated` / `lyraster apps`) offering one-click install of 12 dual-arch apps (`LibreOffice`, `Papers`, `Apostrophe`, `Showtime`, `Amberol`, `Resources`, `Warehouse`, `Flatseal`, `LocalSend`, `Homebrew`, `BoxBuddy`, `VSCodium`) |
@@ -129,7 +129,7 @@ When an update is staged, reboot to activate the new deployment (`bootc status` 
 | `lyraster theme [observatory\|conservatory\|toggle] [--no-noctalia]` | Switches theme atomically across Noctalia (mode + built-in wallpaper), Niri focus/border colors, running Kitty sockets, and GTK3/GTK4 (`gtk.css` + `gsettings`) |
 | `lyraster theme-sync <dark\|light>` | Hook handler invoked by Noctalia `theme_mode_changed` to keep Niri/Kitty/GTK and built-in wallpapers in sync |
 | `lyraster update` | Runs `sudo bootc upgrade` with status output and reboot prompt when a new image is staged |
-| `lyraster autologin [on\|off\|status]` | Enables, disables, or inspects `greetd` `[initial_session]` autologin via `/usr/libexec/lyraster-niri-session` |
+| `lyraster autologin [on [user]\|off\|status]` | Enables, disables, or inspects `greetd` `[initial_session]` autologin via `/usr/libexec/lyraster-niri-session` (note: autologin uses a passwordless default keyring; disabling autologin prints steps to switch back to an encrypted login keyring) |
 | `lyraster audio [on\|off\|test]` | Controls startup Arpeggio chime (`~/.config/lyraster/audio`) or plays `/usr/share/lyraster/audio/arpeggio.wav` via PipeWire |
 | `lyraster dev-shell [--force]` | Copies `/etc/xdg/noctalia/config.toml` to `~/.config/noctalia/config.toml` for live shell customization while preserving `~/.config/noctalia/palettes/` |
 
@@ -166,12 +166,12 @@ All default bindings are defined in `/usr/share/lyraster/niri/base.kdl` (`Super`
 
 ## Customizing Noctalia & Niri (`lyraster dev-shell`)
 
-In a `bootc` image, `/etc/xdg/noctalia/config.toml` and `/usr/share/lyraster/niri/base.kdl` live on the system layer so atomic `lyraster update` upgrades deliver updated defaults cleanly.
+In a `bootc` image, `/etc/xdg/noctalia/config.toml` and `/usr/share/lyraster/niri/base.kdl` live on the system layer. On login, `lyraster-session-init` seeds `~/.config/noctalia/config.toml` and tracks its stock template checksum (`~/.config/lyraster/noctalia-config.sha256`): unmodified copies automatically receive updated defaults after `lyraster update`, while any user-edited `~/.config/noctalia/config.toml` is preserved.
 
-To customize Noctalia configuration locally without losing the `Lyraster` palette:
+To edit or reset your local Noctalia configuration without losing the `Lyraster` palette:
 
 ```bash
-# Copy /etc/xdg/noctalia/config.toml to ~/.config/noctalia/config.toml
+# Ensure ~/.config/noctalia/config.toml exists (use --force to reset to latest defaults)
 lyraster dev-shell
 
 # Edit your local Noctalia configuration
