@@ -1,0 +1,110 @@
+name: Build Amaryllis OCI Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      extra_tag:
+        description: "Optional additional tag to publish alongside :amaryllis and :lyr-ex (e.g. lyr-ex-1)"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "LYR-EX*"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: lyraster/lyrasteros
+
+jobs:
+  test:
+    name: Amaryllis Validation Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Amaryllis checks
+        run: python3 extra/amaryllis/tests/validate_amaryllis.py
+
+  build-arch:
+    name: Build Amaryllis (${{ matrix.arch }})
+    needs: test
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            platform: linux/amd64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Build Amaryllis OCI image (${{ matrix.arch }})
+        run: |
+          podman build \
+            --platform "${{ matrix.platform }}" \
+            --format oci \
+            -t "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:amaryllis-sha-${{ github.sha }}-${{ matrix.arch }}" \
+            -f extra/amaryllis/Containerfile \
+            .
+
+      - name: Smoke test built image (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:amaryllis-sha-${{ github.sha }}-${{ matrix.arch }}"
+          podman run --rm "$IMAGE" sh -c 'lyraster doctor && su - vega -c "sudo -n id" && fastfetch --version'
+
+      - name: Push per-arch Amaryllis OCI image
+        run: |
+          podman push "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:amaryllis-sha-${{ github.sha }}-${{ matrix.arch }}"
+
+  merge-manifest:
+    name: Merge Amaryllis Multi-Arch Manifest
+    needs: build-arch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Create and push Amaryllis multi-arch manifest lists
+        shell: bash
+        env:
+          INPUT_EXTRA_TAG: ${{ inputs.extra_tag }}
+        run: |
+          set -euo pipefail
+          podman manifest create lyraster-amaryllis-manifest
+          podman manifest add lyraster-amaryllis-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:amaryllis-sha-${{ github.sha }}-x86_64"
+          podman manifest add lyraster-amaryllis-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:amaryllis-sha-${{ github.sha }}-aarch64"
+
+          podman manifest push --all lyraster-amaryllis-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:amaryllis"
+          podman manifest push --all lyraster-amaryllis-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:lyr-ex"
+
+          if [[ "${{ github.ref }}" == refs/tags/LYR-EX* ]]; then
+            tag_lower=$(printf '%s' "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]')
+            if [ "$tag_lower" != "amaryllis" ] && [ "$tag_lower" != "lyr-ex" ]; then
+              podman manifest push --all lyraster-amaryllis-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag_lower}"
+            fi
+          elif [ -n "${INPUT_EXTRA_TAG}" ]; then
+            tag_lower=$(printf '%s' "${INPUT_EXTRA_TAG}" | tr '[:upper:]' '[:lower:]')
+            if [ "$tag_lower" != "amaryllis" ] && [ "$tag_lower" != "lyr-ex" ]; then
+              podman manifest push --all lyraster-amaryllis-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag_lower}"
+            fi
+          fi

@@ -1,0 +1,58 @@
+// LyrasterOS (LYR-EX Amaryllis) Fastfetch Configuration
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/lyraster/branding/logo.ascii",
+    "color": {
+      "1": "38;2;196;181;253"
+    },
+    "padding": {
+      "top": 1,
+      "left": 1,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": " · ",
+    "disableLinewrap": true,
+    "color": {
+      "keys": "38;2;167;139;250",
+      "title": "38;2;226;168;107"
+    }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    {
+      "type": "command",
+      "key": "Version",
+      "text": "sed -n 's/^VERSION=//p' /etc/os-release 2>/dev/null | tr -d '\"' | head -n1"
+    },
+    {
+      "type": "command",
+      "key": "Runtime",
+      "text": "if [ -n \"${DISTROBOX_ENTER_PATH:-}\" ] || [ -e /run/.distrobox-id ] || { [ -e /run/.containerenv ] && [ -d /run/host ]; }; then echo Distrobox; elif [ -d /opt/orbstack-guest ] || [ -n \"${ORBSTACK:-}\" ]; then echo OrbStack; elif [ -e /run/.containerenv ]; then echo Podman; elif [ -e /.dockerenv ]; then echo Docker; elif [ \"${container:-}\" = apple ] || [ -x /sbin/vminitd ] || tr '\\0' ' ' </proc/1/cmdline 2>/dev/null | grep -qi vminitd || grep -qiE 'vminitd|apple' /proc/cmdline /sys/class/dmi/id/sys_vendor 2>/dev/null; then echo 'Apple Container'; else echo Linux; fi"
+    },
+    "kernel",
+    "packages",
+    "shell",
+    "terminal",
+    "cpu",
+    {
+      "type": "memory",
+      "key": "Mem"
+    },
+    {
+      "type": "disk",
+      "key": "Disk",
+      "folders": "/"
+    },
+    "break",
+    {
+      "type": "colors",
+      "symbol": "diamond"
+    }
+  ]
+}

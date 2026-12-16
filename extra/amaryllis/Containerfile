@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+ARG ALPINE_VERSION=3.22
+FROM alpine:${ALPINE_VERSION}
+
+LABEL org.opencontainers.image.title="LyrasterOS (LYR-EX Amaryllis)" \
+      org.opencontainers.image.version="LYR-EX" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.url="https://lyraster.com" \
+      org.opencontainers.image.source="https://github.com/lyraster/LyrasterOS"
+
+COPY extra/amaryllis/build_files/ /tmp/build_files/
+RUN chmod +x /tmp/build_files/*.sh && /tmp/build_files/01-packages.sh
+
+COPY extra/amaryllis/system_files/ /
+COPY system_files/usr/share/lyraster/branding/logo.ascii /usr/share/lyraster/branding/logo.ascii
+COPY system_files/etc/skel/.config/yazi/yazi.toml /etc/skel/.config/yazi/yazi.toml
+COPY system_files/usr/share/lyraster/yazi/observatory.toml /etc/skel/.config/yazi/theme.toml
+
+RUN /tmp/build_files/02-configure.sh && rm -rf /tmp/build_files /tmp/* /var/tmp/*
+
+ENV LANG=C.UTF-8 \
+    TERM=xterm-256color \
+    COLORTERM=truecolor \
+    EDITOR=nvim \
+    VISUAL=nvim
+
+USER root
+CMD ["/bin/zsh", "-l"]

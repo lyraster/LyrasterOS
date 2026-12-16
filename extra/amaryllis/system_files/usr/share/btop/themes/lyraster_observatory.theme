@@ -1,0 +1,86 @@
+# Theme: LyrasterOS Observatory
+# Restrained deep-night violet & warm amber palette for btop
+
+# Main background (empty or #0d0b15; honors theme_background = False for terminal transparency)
+theme[main_bg]="#0d0b15"
+
+# Main text color
+theme[main_fg]="#eee9f6"
+
+# Title color for boxes
+theme[title]="#eee9f6"
+
+# Highlight color for keyboard shortcuts
+theme[hi_fg]="#e2a86b"
+
+# Background color of selected item in processes box
+theme[selected_bg]="#141121"
+
+# Foreground color of selected item in processes box
+theme[selected_fg]="#c4b5fd"
+
+# Color of inactive/disabled text
+theme[inactive_fg]="#7b7196"
+
+# Color of text appearing on top of graphs
+theme[graph_text]="#eee9f6"
+
+# Background color of the percentage meters
+theme[meter_bg]="#141121"
+
+# Misc colors for processes box including mini cpu graphs and details status text
+theme[proc_misc]="#a78bfa"
+
+# Box outline colors
+theme[cpu_box]="#7b7196"
+theme[mem_box]="#7b7196"
+theme[net_box]="#7b7196"
+theme[proc_box]="#7b7196"
+
+# Box divider line and small boxes line color
+theme[div_line]="#7b7196"
+
+# Temperature graph colors (sage -> amber -> rose)
+theme[temp_start]="#8fc4a0"
+theme[temp_mid]="#e2a86b"
+theme[temp_end]="#e57a8a"
+
+# CPU graph colors (violet -> lavender -> amber)
+theme[cpu_start]="#a78bfa"
+theme[cpu_mid]="#c4b5fd"
+theme[cpu_end]="#e2a86b"
+
+# Mem/Disk free meter (sage)
+theme[free_start]="#8fc4a0"
+theme[free_mid]="#8fc4a0"
+theme[free_end]="#c4b5fd"
+
+# Mem/Disk cached meter (violet)
+theme[cached_start]="#a78bfa"
+theme[cached_mid]="#a78bfa"
+theme[cached_end]="#c4b5fd"
+
+# Mem/Disk available meter (lavender)
+theme[available_start]="#c4b5fd"
+theme[available_mid]="#a78bfa"
+theme[available_end]="#e2a86b"
+
+# Mem/Disk used meter (amber -> rose)
+theme[used_start]="#e2a86b"
+theme[used_mid]="#e2a86b"
+theme[used_end]="#e57a8a"
+
+# Download graph colors (violet -> lavender)
+theme[download_start]="#a78bfa"
+theme[download_mid]="#c4b5fd"
+theme[download_end]="#eee9f6"
+
+# Upload graph colors (sage -> amber)
+theme[upload_start]="#8fc4a0"
+theme[upload_mid]="#e2a86b"
+theme[upload_end]="#e57a8a"
+
+# Process box color gradient for threads, mem and cpu usage
+theme[process_start]="#a78bfa"
+theme[process_mid]="#e2a86b"
+theme[process_end]="#e57a8a"

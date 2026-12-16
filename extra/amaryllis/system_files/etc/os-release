@@ -1,0 +1,14 @@
+NAME="LyrasterOS"
+PRETTY_NAME="LyrasterOS"
+VERSION="LYR-EX Amaryllis"
+VERSION_ID="LYR-EX"
+VERSION_CODENAME="Amaryllis"
+ID=lyrasteros
+ID_LIKE=alpine
+IMAGE_ID="lyrasteros"
+IMAGE_VERSION="LYR-EX"
+ANSI_COLOR="38;2;167;139;250"
+HOME_URL="https://lyraster.com"
+DOCUMENTATION_URL="https://github.com/lyraster/LyrasterOS"
+SUPPORT_URL="https://github.com/lyraster/LyrasterOS/issues"
+BUG_REPORT_URL="https://github.com/lyraster/LyrasterOS/issues"

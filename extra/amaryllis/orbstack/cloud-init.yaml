@@ -1,0 +1,313 @@
+#cloud-config
+# SPDX-License-Identifier: GPL-3.0-or-later
+# LyrasterOS (LYR-EX Amaryllis) OrbStack Linux Machine cloud-init profile.
+# Usage: orb create alpine amaryllis --user-data extra/amaryllis/orbstack/cloud-init.yaml
+
+package_update: true
+packages:
+  - gcompat
+  - libstdc++
+  - libgcc
+  - libatomic
+  - shadow
+  - sudo
+  - util-linux
+  - procps-ng
+  - findutils
+  - diffutils
+  - bash
+  - curl
+  - wget
+  - less
+  - openssh-client
+  - tzdata
+  - ca-certificates
+  - musl-locales
+  - ncurses
+  - pinentry
+  - tar
+  - zstd
+  - xz
+  - unzip
+  - coreutils
+  - zsh
+  - fish
+  - fastfetch
+  - neovim
+  - yazi
+  - btop
+  - git
+  - ripgrep
+  - fd
+  - fzf
+  - jq
+  - tmux
+  - file
+
+users:
+  - default
+  - name: vega
+    gecos: LyrasterOS User
+    groups:
+      - wheel
+    shell: /bin/zsh
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+
+write_files:
+  - path: /etc/os-release
+    permissions: "0644"
+    content: |
+      NAME="LyrasterOS"
+      PRETTY_NAME="LyrasterOS"
+      VERSION="LYR-EX Amaryllis"
+      VERSION_ID="LYR-EX"
+      VERSION_CODENAME="Amaryllis"
+      ID=lyrasteros
+      ID_LIKE=alpine
+      IMAGE_ID="lyrasteros"
+      IMAGE_VERSION="LYR-EX"
+      ANSI_COLOR="38;2;167;139;250"
+      HOME_URL="https://lyraster.com"
+      DOCUMENTATION_URL="https://github.com/lyraster/LyrasterOS"
+      SUPPORT_URL="https://github.com/lyraster/LyrasterOS/issues"
+      BUG_REPORT_URL="https://github.com/lyraster/LyrasterOS/issues"
+
+  - path: /etc/sudoers.d/wheel
+    permissions: "0440"
+    content: |
+      %wheel ALL=(ALL:ALL) NOPASSWD: ALL
+
+  - path: /etc/profile.d/00-lyraster-env.sh
+    permissions: "0644"
+    content: |
+      export LANG="${LANG:-C.UTF-8}"
+      export EDITOR="${EDITOR:-nvim}"
+      export VISUAL="${VISUAL:-nvim}"
+      export PAGER="${PAGER:-less}"
+      export COLORTERM="${COLORTERM:-truecolor}"
+
+  - path: /etc/profile.d/10-lyraster-root-prompt.sh
+    permissions: "0644"
+    content: |
+      if [ -n "${BASH_VERSION:-}" ] && [ "$(id -u)" -eq 0 ]; then
+          case "$-" in
+              *i*)
+                  _LYR_BASH_H="${HOSTNAME:-$(uname -n)}"
+                  _LYR_BASH_H="${_LYR_BASH_H%%.*}"
+                  if printf '%s\n' "$_LYR_BASH_H" | grep -Eq '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{12,})$'; then
+                      _LYR_PS1_HOST='lyrasteros'
+                  else
+                      _LYR_PS1_HOST='\h'
+                  fi
+                  unset _LYR_BASH_H
+                  PS1="\[\033[38;2;229;122;138m\]◆ \[\033[1m\]\u\[\033[0m\]\[\033[38;2;123;113;150m\]@${_LYR_PS1_HOST}\[\033[0m\]  \[\033[38;2;226;168;107m\]\w\[\033[0m\]\n\[\033[1;38;2;229;122;138m\]# \[\033[0m\]"
+                  unset _LYR_PS1_HOST
+                  alias ls='ls --color=auto'
+                  alias ll='ls -lah'
+                  alias grep='grep --color=auto'
+                  ;;
+          esac
+      fi
+
+  - path: /etc/skel/.bashrc
+    permissions: "0644"
+    content: |
+      case "$-" in
+          *i*) ;;
+          *) return ;;
+      esac
+      export EDITOR="${EDITOR:-nvim}"
+      export VISUAL="${VISUAL:-nvim}"
+      export PAGER="${PAGER:-less}"
+      export COLORTERM="${COLORTERM:-truecolor}"
+      if [ "$(id -u)" -eq 0 ]; then
+          [ -r /etc/profile.d/10-lyraster-root-prompt.sh ] && . /etc/profile.d/10-lyraster-root-prompt.sh
+      else
+          _LYR_BASH_H="${HOSTNAME:-$(uname -n)}"
+          _LYR_BASH_H="${_LYR_BASH_H%%.*}"
+          if printf '%s\n' "$_LYR_BASH_H" | grep -Eq '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{12,})$'; then
+              _LYR_PS1_HOST='lyrasteros'
+          else
+              _LYR_PS1_HOST='\h'
+          fi
+          unset _LYR_BASH_H
+          PS1="\[\033[38;2;167;139;250m\]◆ \[\033[1;38;2;238;233;246m\]\u\[\033[0m\]\[\033[38;2;123;113;150m\]@${_LYR_PS1_HOST}\[\033[0m\]  \[\033[38;2;226;168;107m\]\w\[\033[0m\]\n\[\033[38;2;167;139;250m\]❯ \[\033[0m\]"
+          unset _LYR_PS1_HOST
+      fi
+      alias ls='ls --color=auto'
+      alias ll='ls -lah'
+      alias la='ls -A'
+      alias grep='grep --color=auto'
+      alias vi='nvim'
+      alias vim='nvim'
+      alias ff='fastfetch'
+
+  - path: /etc/skel/.zshrc
+    permissions: "0644"
+    content: |
+      export EDITOR="${EDITOR:-nvim}"
+      export VISUAL="${VISUAL:-nvim}"
+      export PAGER="${PAGER:-less}"
+      export COLORTERM="${COLORTERM:-truecolor}"
+      HISTFILE="${HOME}/.zsh_history"
+      HISTSIZE=10000
+      SAVEHIST=10000
+      setopt APPEND_HISTORY SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE HIST_REDUCE_BLANKS AUTO_CD INTERACTIVE_COMMENTS PROMPT_SUBST
+      bindkey -e
+      mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+      autoload -Uz compinit up-line-or-beginning-search down-line-or-beginning-search
+      compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump"
+      _lyraster_host() {
+        local h="${HOST%%.*}"
+        if [[ "$h" =~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' ]] \
+           || [[ "$h" =~ '^[0-9a-fA-F]{12,}$' ]]; then
+          printf 'lyrasteros'
+        else
+          printf '%s' "$h"
+        fi
+      }
+      _lyraster_git_branch() {
+        local d="$PWD"
+        while [[ -n "$d" ]]; do
+          if [[ -e "$d/.git" ]]; then
+            local b
+            b="$(git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)" || return 0
+            [[ -n "$b" ]] && printf '  %%F{#c4b5fd}%s%%f' "$b"
+            return 0
+          fi
+          [[ "$d" == "/" ]] && break
+          d="${d:h}"
+        done
+      }
+      _LYR_HOST="$(_lyraster_host)"
+      if (( EUID == 0 )); then
+        PROMPT='%F{#e57a8a}◆ %B%n%b%f%F{#7b7196}@${_LYR_HOST}%f  %F{#e2a86b}%~%f$(_lyraster_git_branch)'$'\n''%B%F{#e57a8a}#%f%b '
+      else
+        PROMPT='%F{#a78bfa}◆%f %B%F{#eee9f6}%n%f%b%F{#7b7196}@${_LYR_HOST}%f  %F{#e2a86b}%~%f$(_lyraster_git_branch)'$'\n''%(?.%F{#a78bfa}.%F{#e57a8a})❯%f '
+      fi
+      RPROMPT='%F{#7b7196}%(?..exit %? )%f'
+      alias ls='ls --color=auto'
+      alias ll='ls -lah'
+      alias la='ls -A'
+      alias grep='grep --color=auto'
+      alias vi='nvim'
+      alias vim='nvim'
+      alias ff='fastfetch'
+
+  - path: /etc/skel/.config/fish/config.fish
+    permissions: "0644"
+    content: |
+      set -g fish_greeting
+      set -gx EDITOR nvim
+      set -gx VISUAL nvim
+      if status is-interactive
+          alias ls "ls --color=auto"
+          alias ll "ls -lah"
+          alias la "ls -A"
+          alias grep "grep --color=auto"
+          alias vi "nvim"
+          alias vim "nvim"
+          alias ff "fastfetch"
+      end
+      function _lyraster_host
+          set -l h (prompt_hostname)
+          if string match -qr '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -- "$h"
+              echo -n "lyrasteros"
+          else if string match -qr '^[0-9a-fA-F]{12,}$' -- "$h"
+              echo -n "lyrasteros"
+          else
+              echo -n "$h"
+          end
+      end
+      function _lyraster_git_branch
+          set -l d "$PWD"
+          while test -n "$d"
+              if test -e "$d/.git"
+                  set -l b (git symbolic-ref --short HEAD 2>/dev/null; or git rev-parse --short HEAD 2>/dev/null)
+                  if test -n "$b"
+                      echo -n "$b"
+                  end
+                  return 0
+              end
+              if test "$d" = "/"
+                  break
+              end
+              set -l parent (string replace -r '/[^/]+$' '' -- "$d")
+              if test -z "$parent"
+                  set parent "/"
+              end
+              if test "$parent" = "$d"
+                  break
+              end
+              set d "$parent"
+          end
+      end
+      function fish_prompt
+          set -l last_status $status
+          set -l host (_lyraster_host)
+          set -l branch (_lyraster_git_branch)
+          if test (id -u) -eq 0
+              set_color e57a8a
+              echo -n "◆ "
+              set_color --bold e57a8a
+              echo -n "$USER"
+              set_color normal
+              set_color 7b7196
+              echo -n "@$host"
+              set_color normal
+              echo -n "  "
+              set_color e2a86b
+              echo -n (prompt_pwd)
+              if test -n "$branch"
+                  set_color normal
+                  echo -n "  "
+                  set_color c4b5fd
+                  echo -n "$branch"
+              end
+              set_color normal
+              echo ""
+              set_color --bold e57a8a
+              echo -n "# "
+              set_color normal
+          else
+              set_color a78bfa
+              echo -n "◆ "
+              set_color --bold eee9f6
+              echo -n "$USER"
+              set_color normal
+              set_color 7b7196
+              echo -n "@$host"
+              set_color normal
+              echo -n "  "
+              set_color e2a86b
+              echo -n (prompt_pwd)
+              if test -n "$branch"
+                  set_color normal
+                  echo -n "  "
+                  set_color c4b5fd
+                  echo -n "$branch"
+              end
+              set_color normal
+              echo ""
+              if test $last_status -ne 0
+                  set_color e57a8a
+              else
+                  set_color a78bfa
+              end
+              echo -n "❯ "
+              set_color normal
+          end
+      end
+      function fish_right_prompt
+          set -l last_status $status
+          if test $last_status -ne 0
+              set_color 7b7196
+              echo -n "exit $last_status "
+              set_color normal
+          end
+      end
+
+runcmd:
+  - [sh, -c, "mkdir -p /home/vega /root && cp -a /etc/skel/. /home/vega/ && chown -R vega:vega /home/vega"]
+  - [sh, -c, "cp -a /etc/skel/. /root/ && chown -R root:root /root"]
+  - [usermod, -s, /bin/zsh, root]

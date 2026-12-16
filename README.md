@@ -191,6 +191,15 @@ To test Niri rules live, add overrides directly to `~/.config/niri/config.kdl` (
 
 ---
 
+## Editions — `LYR-EX Amaryllis` (Container Edition)
+
+Alongside the flagship Fedora `bootc` desktop (`LYR-01 Arpeggio`), LyrasterOS ships **`LYR-EX Amaryllis`** — a lightweight, dual-architecture (`linux/amd64` & `linux/arm64`) Alpine Linux 3.22 container and machine image carrying the pure-terminal Observatory stack (`zsh`/`fish`, `fastfetch`, `yazi`, `neovim`, `btop`), `gcompat`/`libstdc++` glibc compatibility, and an empty `ENTRYPOINT` ready for Apple `container` / `container machine`, Docker, Podman, OrbStack, and Distrobox:
+
+- **OCI Image**: `ghcr.io/lyraster/lyrasteros:amaryllis` · `ghcr.io/lyraster/lyrasteros:lyr-ex`
+- **Documentation & Quick Start**: [extra/amaryllis/README.md](extra/amaryllis/README.md)
+
+---
+
 ## Repository Structure
 
 ```text
@@ -198,6 +207,7 @@ To test Niri rules live, add overrides directly to `~/.config/niri/config.kdl` (
 ├── Containerfile                 # Fedora 44 bootc image definition
 ├── build_files/                  # Declarative image build scripts (packages, wallpapers/fonts/assets, system setup)
 ├── bib/                          # bootc-image-builder configs (iso.toml, vm.toml)
+├── extra/amaryllis/              # LYR-EX Amaryllis Alpine 3.22 container & machine edition
 ├── scripts/                      # Local ARM64 build & ISO rebranding helpers
 ├── system_files/                 # Overlay files installed into / (Niri, Noctalia, fcitx5, CLI, Plymouth, dotfiles)
 ├── tests/                        # Static validation and regression test suite

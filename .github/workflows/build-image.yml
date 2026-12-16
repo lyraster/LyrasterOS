@@ -11,6 +11,7 @@ on:
   push:
     tags:
       - "LYR-*"
+      - "!LYR-EX*"
 
 permissions:
   contents: read
