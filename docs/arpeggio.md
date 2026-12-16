@@ -9,7 +9,7 @@ An immutable, dual-architecture (`x86_64` / `aarch64`) Fedora 44 `bootc` desktop
 - **OCI Image**: `ghcr.io/lyraster/lyrasteros:lyr-01` · `ghcr.io/lyraster/lyrasteros:latest`
 - **Base**: `quay.io/fedora/fedora-bootc:44` (`linux/amd64` & `linux/arm64`)
 - **Releases**: [GitHub Releases](https://github.com/lyraster/LyrasterOS/releases)
-- **License**: [GNU GPL v3.0](../LICENSE) (`GPL-3.0-or-later`, code & configs) · [ASSETS-LICENSE.md](../ASSETS-LICENSE.md) (brand, visual & audio assets — All Rights Reserved)
+- **License**: [GNU GPL v3.0](../LICENSE) (`GPL-3.0-or-later`, code, configs & procedural media) · [ASSETS-LICENSE.md](../ASSETS-LICENSE.md) (brand marks & identity — All Rights Reserved)
 
 ---
 
@@ -24,7 +24,7 @@ LyrasterOS builds declaratively from a single `Containerfile` into multi-archite
 | **Session & Login** | `greetd` + `lyraster-firstboot-autologin` + `lyraster-niri-session` | Automatic login into Niri with full system locale inheritance (`glibc-langpack-*` + `/etc/locale.conf` export), passwordless default keyring init (`Default_keyring.keyring`), zero first-boot popups, and `tuigreet` fallback on logout |
 | **Compositor** | **Niri** (scrollable tiling) | Native dynamic numeric workspaces (`Mod + 1..9`), clean 1px focus ring and border geometry, startup hotkey overlay skipped (`skip-at-startup`, on-demand via `Super + Shift + /`) |
 | **Desktop Shell** | **Noctalia Shell** (v5) | Minimal borderless top bar, top-left attached Launcher, top-right Control Center with native `lyraster/about` shortcut tile, clipboard history, settings, lock screen, and `noctalia-backdrop` overview integration (Dock off by default) |
-| **Original Wallpapers** | 4K original lossless PNGs (All Rights Reserved, see [ASSETS-LICENSE.md](../ASSETS-LICENSE.md)) | Procedural 3840×2160 Observatory Arc `observatory.png` (dark) and `conservatory.png` (light) synchronized with Noctalia theme switching |
+| **Original Wallpapers** | 4K GPLv3 lossless PNGs | Procedural 3840×2160 Observatory Arc `observatory.png` (dark) and `conservatory.png` (light) synchronized with Noctalia theme switching |
 | **Live Dual Themes** | **Observatory** (dark, default) / **Conservatory** (light) | Synchronized live across Noctalia, Niri, Kitty, Yazi, GTK3/GTK4 (Nautilus), and Firefox |
 | **Input Method** | **`fcitx5`** + Chinese Pinyin | Preconfigured Wayland `XMODIFIERS`/`QT_IM_MODULES=wayland;fcitx`/`SDL_IM_MODULE` environment with `fcitx5-chinese-addons` (`keyboard-us` + `pinyin`) and silent first-run (`FirstRun=False`, no cloud-pinyin popup) |
 | **Typography** | Offline editorial font stack | `Cormorant Garamond`, `DM Sans`, `JetBrains Mono`, `Noto Sans/Serif CJK SC`, `Noto Emoji` |

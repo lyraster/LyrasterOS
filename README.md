@@ -4,7 +4,7 @@ An immutable, dual-architecture (`x86_64` / `aarch64`) Linux operating system fa
 
 - **Registry**: `ghcr.io/lyraster/lyrasteros` (`linux/amd64` & `linux/arm64`)
 - **Releases**: [GitHub Releases](https://github.com/lyraster/LyrasterOS/releases)
-- **License**: [GNU GPL v3.0](LICENSE) (`GPL-3.0-or-later`, code & configs) · [ASSETS-LICENSE.md](ASSETS-LICENSE.md) (brand, visual & audio assets — All Rights Reserved)
+- **License**: [GNU GPL v3.0](LICENSE) (`GPL-3.0-or-later`, code, configs & procedural media) · [ASSETS-LICENSE.md](ASSETS-LICENSE.md) (brand marks & identity — All Rights Reserved)
 
 ---
 
@@ -58,15 +58,15 @@ docker run -it --rm -u vega ghcr.io/lyraster/lyrasteros:amaryllis
 ├── system_files/                 # Desktop root overlay (Niri, Noctalia, CLI, Plymouth, dotfiles)
 ├── tests/                        # Static validation and regression test suite
 ├── LICENSE                       # GNU GPL v3.0 license (source code & system configs)
-└── ASSETS-LICENSE.md             # Copyright terms for brand, visual & audio assets
+└── ASSETS-LICENSE.md             # Copyright terms for brand marks & identity assets
 ```
 
 ## Forking & Rebranding
 
-If you fork this repository under GNU GPL v3.0 to build a derivative distribution, replace all Lyraster brand marks, icons, wallpapers, audio chime, and OS/installer/registry identifiers (`LyrasterOS`, `LYR-01 Arpeggio`, `LYR-EX Amaryllis`, `LYRASTEROS-LYR-01`, `lyraster.com`, `ghcr.io/lyraster/lyrasteros`) before redistributing.
+If you fork this repository under GNU GPL v3.0 to build a derivative distribution, replace all Lyraster brand marks, icons, and OS/installer/registry identifiers (`LyrasterOS`, `LYR-01 Arpeggio`, `LYR-EX Amaryllis`, `LYRASTEROS-LYR-01`, `lyraster.com`, `ghcr.io/lyraster/lyrasteros`) before redistributing.
 
 ## License
 
-- **Original source code & system configurations**: [GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE).
+- **Original source code, system configurations, procedural wallpapers & synthesized chime**: [GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE).
 - **Third-party upstream packages & fonts**: remain under their respective upstream open-source licenses.
-- **Brand marks, icons, wallpapers, `arpeggio.wav`, and brand identity**: **All Rights Reserved** — see [ASSETS-LICENSE.md](ASSETS-LICENSE.md).
+- **Brand marks, icons, and brand identity**: **All Rights Reserved** — see [ASSETS-LICENSE.md](ASSETS-LICENSE.md).
