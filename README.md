@@ -23,7 +23,7 @@ An immutable, dual-architecture (`x86_64` / `aarch64`) Linux operating system fa
 ### Container Edition — `LYR-EX Amaryllis`
 - Lightweight Alpine Linux 3.22 (~56 MB) dual-arch image with `gcompat` + `libstdc++` glibc compatibility and an empty `ENTRYPOINT`.
 - Pure-terminal **Observatory** stack (`zsh`/`fish`/`bash`, `fastfetch`, `yazi`, `neovim`, `btop`) with smart hostname prompts and `root` + `vega` (`wheel` passwordless `sudo`).
-- Ready for Apple `container` / `container machine`, Docker, Podman, OrbStack, and Distrobox. → **[Full Guide](extra/amaryllis/README.md)**
+- Ready for Docker, OrbStack, Distrobox, Podman, and Apple `container`. → **[Full Guide](extra/amaryllis/README.md)**
 
 ---
 
@@ -35,11 +35,12 @@ An immutable, dual-architecture (`x86_64` / `aarch64`) Linux operating system fa
 lyraster update
 ```
 
-**Container (`LYR-EX Amaryllis`)** — launch directly with Apple `container`, Docker, or Podman:
+**Container (`LYR-EX Amaryllis`)** — pull and launch with Docker, OrbStack, Podman, or Distrobox:
 
 ```bash
-container run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
-# or: docker run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
+docker run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
+# non-root (vega with passwordless sudo):
+docker run -it --rm -u vega ghcr.io/lyraster/lyrasteros:amaryllis
 ```
 
 ---

@@ -4,7 +4,7 @@
 
 The lightweight, dual-architecture (`linux/amd64` & `linux/arm64`) **Alpine Linux 3.22** container and machine edition of **[LyrasterOS](../../README.md)**.
 
-`LYR-EX Amaryllis` brings the pure-terminal **Observatory** aesthetic, modern CLI/TUI tooling, and pragmatic glibc compatibility (`gcompat` + `libstdc++` + `libgcc`) to Apple `container`, `container machine`, Docker, Podman, OrbStack, and Distrobox — with an empty `ENTRYPOINT` so it behaves cleanly everywhere.
+`LYR-EX Amaryllis` brings the pure-terminal **Observatory** aesthetic, modern CLI/TUI tooling, and pragmatic glibc compatibility (`gcompat` + `libstdc++` + `libgcc`) to Docker, OrbStack, Distrobox, Podman, and Apple `container` — with an empty `ENTRYPOINT` so it behaves cleanly everywhere.
 
 - **OCI Image**: `ghcr.io/lyraster/lyrasteros:amaryllis` · `ghcr.io/lyraster/lyrasteros:lyr-ex`
 - **Base**: `alpine:3.22` (`linux/amd64` & `linux/arm64`)
@@ -16,7 +16,35 @@ The lightweight, dual-architecture (`linux/amd64` & `linux/arm64`) **Alpine Linu
 
 ## Quick Start
 
-### 1. Apple `container` & `container machine` (macOS Apple Silicon)
+### 1. Docker / OrbStack Docker / Podman
+
+```bash
+# Interactive root shell (zsh)
+docker run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
+
+# Interactive non-root shell as vega (passwordless sudo via wheel)
+docker run -it --rm -u vega ghcr.io/lyraster/lyrasteros:amaryllis
+
+# Or with Podman:
+podman run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
+```
+
+### 2. OrbStack Linux Machine (Cloud-init)
+
+Provision a native OrbStack Alpine Linux machine with the `LYR-EX Amaryllis` stack directly from this repository:
+
+```bash
+orb create alpine amaryllis --user-data extra/amaryllis/orbstack/cloud-init.yaml
+```
+
+### 3. Distrobox (including inside `LYR-01 Arpeggio`)
+
+```bash
+distrobox create --image ghcr.io/lyraster/lyrasteros:amaryllis --name amaryllis
+distrobox enter amaryllis
+```
+
+### 4. Apple `container` & `container machine` (macOS Apple Silicon)
 
 ```bash
 # Ephemeral interactive shell
@@ -25,33 +53,6 @@ container run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
 # Persistent Linux machine
 container machine create ghcr.io/lyraster/lyrasteros:amaryllis --name amaryllis
 container machine run -n amaryllis -- lyraster info
-```
-
-### 2. Docker / Podman / OrbStack Docker
-
-```bash
-# Interactive root shell (zsh)
-docker run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
-# or with Podman:
-podman run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
-
-# Interactive non-root shell as vega (passwordless sudo via wheel)
-docker run -it --rm -u vega ghcr.io/lyraster/lyrasteros:amaryllis
-```
-
-### 3. OrbStack Linux Machine (Cloud-init)
-
-Provision a native OrbStack Alpine Linux machine with the `LYR-EX Amaryllis` stack directly from this repository:
-
-```bash
-orb create alpine amaryllis --user-data extra/amaryllis/orbstack/cloud-init.yaml
-```
-
-### 4. Distrobox (including inside `LYR-01 Arpeggio`)
-
-```bash
-distrobox create --image ghcr.io/lyraster/lyrasteros:amaryllis --name amaryllis
-distrobox enter amaryllis
 ```
 
 ---
