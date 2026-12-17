@@ -228,6 +228,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         ".gitignore",
         ".containerignore",
         "Containerfile",
+        "Containerfile.nvidia",
         "README.md",
         "docs/arpeggio.md",
         "LICENSE",
@@ -236,6 +237,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "build_files/02-fonts-and-assets.sh",
         "build_files/03-system-setup.sh",
         "build_files/05-clash-verge.sh",
+        "build_files/06-nvidia-open.sh",
         "build_files/sources.env",
         "build_files/generate-wallpapers.py",
         "scripts/build-local-arm64.sh",
@@ -243,7 +245,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "bib/iso.toml",
         "bib/vm.toml",
         ".github/workflows/build-image.yml",
+        ".github/workflows/build-nvidia.yml",
         ".github/workflows/build-disk-images.yml",
+        "system_files_nvidia/usr/lib/bootc/kargs.d/20-nvidia.toml",
+        "system_files_nvidia/usr/lib/modprobe.d/lyraster-nvidia.conf",
+        "system_files_nvidia/usr/lib/environment.d/20-lyraster-nvidia.conf",
         # System files & branding
         "system_files/usr/lib/os-release",
         "system_files/usr/lib/tmpfiles.d/lyraster.conf",
@@ -367,9 +373,13 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "LyrasterOS",
             "LYR-01 Arpeggio",
             "LYR-EX Amaryllis",
+            ":arpeggio",
+            ":nvidia",
+            ":arpeggio-nvidia",
             "docs/arpeggio.md",
             "extra/amaryllis/README.md",
             "lyraster update",
+            "lyraster nvidia",
         ):
             assert needle in readme, f"README.md missing expected documentation term: {needle!r}"
         assert "GPLv3" in readme or "GPL-3.0" in readme, "README.md must reference GPLv3 / GPL-3.0"
@@ -387,7 +397,13 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "vega",
             "vega-arpeggio",
             "lyraster update",
+            "lyraster nvidia",
             "lyraster dev-shell",
+            "intel-media-driver",
+            "steam-devices",
+            "Steam",
+            "nvidia-open",
+            ":arpeggio-nvidia",
         ):
             assert needle in arpeggio_doc, f"docs/arpeggio.md missing expected documentation term: {needle!r}"
 
@@ -419,6 +435,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "build_files/02-fonts-and-assets.sh",
         "build_files/03-system-setup.sh",
         "build_files/05-clash-verge.sh",
+        "build_files/06-nvidia-open.sh",
         "scripts/build-local-arm64.sh",
         "scripts/rebrand-iso.sh",
         "system_files/usr/bin/lyraster",
@@ -814,10 +831,13 @@ def run_all_checks(root: Path) -> list[CheckResult]:
 
     def check_workflows_yaml() -> str:
         img_path = v.p(".github/workflows/build-image.yml")
+        nvidia_path = v.p(".github/workflows/build-nvidia.yml")
         disk_path = v.p(".github/workflows/build-disk-images.yml")
         img_yml = load_yaml_file(img_path)
+        nvidia_yml = load_yaml_file(nvidia_path)
         disk_yml = load_yaml_file(disk_path)
         img_text = img_path.read_text(encoding="utf-8")
+        nvidia_text = nvidia_path.read_text(encoding="utf-8")
         disk_text = disk_path.read_text(encoding="utf-8")
 
         for label, yml, text in (("build-image.yml", img_yml, img_text), ("build-disk-images.yml", disk_yml, disk_text)):
@@ -847,6 +867,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert ":latest" in img_text, "build-image.yml must publish :latest tag"
         assert "tests/run_checks.sh" in img_text, "build-image.yml must run tests/run_checks.sh before building"
         assert ":${tag_lower}" in img_text, "build-image.yml must publish release tags dynamically via ${tag_lower}"
+        assert "codename_tag" in img_text and ":${codename_tag}" in img_text and "VERSION_CODENAME" in img_text, (
+            "build-image.yml must support symmetric codename tag publishing (codename_tag / VERSION_CODENAME)"
+        )
         assert 'IMAGE_NAME }}:lyr-01"' not in img_text, (
             "build-image.yml must NOT unconditionally overwrite :lyr-01 on every run"
         )
@@ -859,6 +882,25 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "bootc container lint must be executed in Containerfile or build-image.yml"
         )
 
+        # Verify NVIDIA Open x86_64 child workflow
+        assert "jobs" in nvidia_yml and isinstance(nvidia_yml["jobs"], dict), "build-nvidia.yml missing jobs"
+        on_section = nvidia_yml.get("on", nvidia_yml.get(True, {}))
+        assert isinstance(on_section, dict) and list(on_section.keys()) == ["workflow_dispatch"], (
+            f"build-nvidia.yml must trigger ONLY on workflow_dispatch, got {on_section!r}"
+        )
+        for needle in (
+            "tests/run_checks.sh",
+            "Containerfile.nvidia",
+            "--platform linux/amd64",
+            "bootc container lint",
+            "nvidia*.ko*",
+            "/usr/share/lyraster/gpu-variant",
+            "libva-nvidia-driver",
+            ":${codename_lower}",
+            ":nvidia",
+        ):
+            assert needle in nvidia_text, f"build-nvidia.yml missing expected contract {needle!r}"
+
         assert "ghcr.io/osbuild/bootc-image-builder" in disk_text, (
             "build-disk-images.yml must use ghcr.io/osbuild/bootc-image-builder"
         )
@@ -870,6 +912,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         )
         assert "--rootfs xfs" in disk_text and "--local" in disk_text, (
             "build-disk-images.yml must pass --local --rootfs xfs to bootc-image-builder"
+        )
+        assert "!contains(inputs.image_tag || '', 'nvidia')" in disk_text, (
+            "build-disk-images.yml must skip aarch64 jobs when inputs.image_tag contains 'nvidia'"
         )
         assert not re.search(r"podman\s+run[^\n]*\s-it(\s|$)", disk_text), (
             "build-disk-images.yml must not pass -it to podman run in CI"
@@ -896,7 +941,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "build-disk-images.yml must produce the 4 dual-arch ISO and QCOW2 artifacts"
         )
         assert "SHA256SUMS" in disk_text, "build-disk-images.yml must generate SHA256SUMS"
-        return "Both GitHub Actions workflows valid YAML and satisfy dual-arch GHCR & BIB contracts"
+        return "All 3 GitHub Actions workflows (image, nvidia, disk-images) valid YAML and satisfy GHCR & BIB contracts"
 
     v.check("structured", "github_workflows_yaml", check_workflows_yaml)
 
@@ -929,6 +974,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
 
         p1 = v.read_text("build_files/01-packages.sh")
         assert "dnf5-plugins" in p1, "01-packages.sh must install dnf5-plugins before copr enable"
+        assert "rpmfusion-free-release" in p1 and "rpmfusion-nonfree-release" in p1, (
+            "01-packages.sh must enable RPM Fusion Free & Nonfree release repositories"
+        )
         for copr in ("yalter/niri", "lihaohong/yazi", "tofik/nwg-shell"):
             assert copr in p1, f"01-packages.sh missing COPR repo {copr}"
         assert "errornointernet/quickshell" not in p1 and not re.search(r"\bquickshell\b", p1), (
@@ -947,29 +995,46 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "firewalld", "zram-generator-defaults", "xdg-user-dirs", "procps-ng", "file",
             "glibc-langpack-en", "glibc-langpack-zh", "glibc-langpack-ja", "glibc-langpack-ko",
             "google-noto-sans-bengali-vf-fonts", "google-noto-sans-devanagari-vf-fonts",
+            # Multi-arch hardware video codecs (RPM Fusion Free + Fedora)
+            "ffmpeg", "mesa-va-drivers-freeworld",
+            "gstreamer1-plugins-good", "gstreamer1-plugins-bad-free",
+            "gstreamer1-plugins-bad-freeworld", "gstreamer1-plugins-ugly",
+            "gstreamer1-plugin-libav", "libva-utils",
+            # x86_64-only Intel VA-API driver and Steam udev rules
+            "intel-media-driver", "steam-devices",
         )
         tokens = set(re.findall(r"[A-Za-z0-9_+.-]+", p1))
         missing_pkgs = [pkg for pkg in required_pkgs if pkg not in tokens]
         assert not missing_pkgs, f"01-packages.sh missing required packages: {missing_pkgs}"
+        assert 'if [ "$(uname -m)" = "x86_64" ]; then' in p1, (
+            "01-packages.sh must gate intel-media-driver and steam-devices to x86_64 only"
+        )
         for slimmed in ("libreoffice-writer", "gnome-software", "showtime", "papers", "gnome-system-monitor"):
             assert slimmed not in tokens, f"01-packages.sh should offload heavy package {slimmed} to Lyraster Curated"
 
-        # Verify Lyraster Curated (Lyraster 精选) catalog (12 apps), GTK4 apps, icons & desktop entries
+        # Verify Lyraster Curated (Lyraster 精选) catalog (12 multi-arch + Steam x86_64), GTK4 apps, icons & desktop entries
         curated_catalog = json.loads(v.read_text("system_files/usr/share/lyraster/curated-apps.json"))
-        curated_ids = {
-            app["id"]
+        curated_apps_by_id = {
+            app["id"]: app
             for grp in curated_catalog.get("groups", [])
             for app in grp.get("apps", [])
         }
-        expected_curated = (
+        expected_base_curated = (
             "libreoffice", "papers", "apostrophe",
             "showtime", "amberol",
             "resources", "warehouse", "flatseal", "localsend",
             "homebrew", "boxbuddy", "vscodium",
         )
-        assert len(curated_ids) == 12, f"curated-apps.json expected 12 apps, got {len(curated_ids)}: {sorted(curated_ids)}"
-        for cid in expected_curated:
-            assert cid in curated_ids, f"curated-apps.json missing curated app '{cid}'"
+        assert len(curated_apps_by_id) == 13, (
+            f"curated-apps.json expected 13 apps (12 multi-arch + steam x86_64), got {len(curated_apps_by_id)}: {sorted(curated_apps_by_id)}"
+        )
+        for cid in expected_base_curated:
+            assert cid in curated_apps_by_id, f"curated-apps.json missing curated app '{cid}'"
+            assert not curated_apps_by_id[cid].get("arches"), f"base app '{cid}' should be available on all arches"
+        assert "steam" in curated_apps_by_id, "curated-apps.json missing x86_64 app 'steam'"
+        steam_app = curated_apps_by_id["steam"]
+        assert steam_app.get("ref") == "com.valvesoftware.Steam", f"steam ref mismatch: {steam_app!r}"
+        assert steam_app.get("arches") == ["x86_64"], f"steam must set arches=['x86_64'], got {steam_app.get('arches')!r}"
         paren_chars = ("(", ")", "（", "）")
         for grp in curated_catalog.get("groups", []):
             for field in ("title_zh", "title_en"):
@@ -992,7 +1057,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             and "_FLATPAK_LOCK" in curated_py
             and "HOMEBREW_INSTALL_SHA256" in curated_py
             and 'env["HOMEBREW_NO_SUDO"] = "1"' in curated_py
-        ), "lyraster-curated missing Adw, markup escaping, Flatpak lock, pinned Homebrew SHA-256, or HOMEBREW_NO_SUDO=1"
+            and "LYRASTER_ARCH" in curated_py
+            and "filter_catalog_for_arch" in curated_py
+        ), "lyraster-curated missing Adw, markup escaping, Flatpak lock, Homebrew hardening, or arch filtering"
         curated_desktop = v.read_text("system_files/usr/share/applications/com.lyraster.Curated.desktop")
         assert (
             "Lyraster 精选" in curated_desktop
@@ -1086,9 +1153,63 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "cap_dac_override" not in p5, (
             "05-clash-verge.sh MUST NOT grant cap_dac_override on verge-mihomo (privilege escalation risk)"
         )
-        return "Containerfile, build_files/01..05, sources.env SHA-256 pinning, 12 curated apps, About app, and icons verified"
+        return "Containerfile, build_files/01..05 (incl. RPM Fusion codecs), sources.env SHA-256, 13 curated apps, About app, and icons verified"
 
     v.check("contracts", "containerfile_and_build_scripts", check_containerfile_and_build_scripts)
+
+    def check_nvidia_open_variant() -> str:
+        cf_nv = v.read_text("Containerfile.nvidia")
+        for needle in (
+            "SPDX-License-Identifier: GPL-3.0-or-later",
+            "ARG BASE_IMAGE=ghcr.io/lyraster/lyrasteros:arpeggio",
+            "FROM ${BASE_IMAGE}",
+            'org.opencontainers.image.licenses="GPL-3.0-or-later"',
+            "COPY system_files_nvidia/ /",
+            "build_files/06-nvidia-open.sh",
+            "bootc container lint",
+        ):
+            assert needle in cf_nv, f"Containerfile.nvidia missing expected contract {needle!r}"
+
+        kargs_toml = tomllib.loads(v.read_text("system_files_nvidia/usr/lib/bootc/kargs.d/20-nvidia.toml"))
+        kargs_list = kargs_toml.get("kargs", [])
+        for karg in (
+            "rd.driver.blacklist=nouveau",
+            "modprobe.blacklist=nouveau",
+            "nvidia-drm.modeset=1",
+            "nvidia-drm.fbdev=1",
+        ):
+            assert karg in kargs_list, f"20-nvidia.toml missing kernel argument {karg!r}"
+
+        modprobe_nv = v.read_text("system_files_nvidia/usr/lib/modprobe.d/lyraster-nvidia.conf")
+        for needle in ("blacklist nouveau", "options nouveau modeset=0", "options nvidia-drm modeset=1 fbdev=1"):
+            assert needle in modprobe_nv, f"lyraster-nvidia.conf missing {needle!r}"
+
+        env_nv = v.read_text("system_files_nvidia/usr/lib/environment.d/20-lyraster-nvidia.conf")
+        assert "LIBVA_DRIVER_NAME=nvidia" in env_nv and "NVD_BACKEND=direct" in env_nv, (
+            "20-lyraster-nvidia.conf must set LIBVA_DRIVER_NAME=nvidia and NVD_BACKEND=direct"
+        )
+
+        p6 = v.read_text("build_files/06-nvidia-open.sh")
+        for needle in (
+            "SPDX-License-Identifier: GPL-3.0-or-later",
+            'if [ "$ARCH" != "x86_64" ]; then',
+            "%_with_kmod_nvidia_open 1",
+            "/etc/rpm/macros.nvidia-kmod",
+            "akmod-nvidia",
+            "xorg-x11-drv-nvidia",
+            "xorg-x11-drv-nvidia-cuda-libs",
+            "egl-wayland",
+            "libva-nvidia-driver",
+            "akmods --force --kernels",
+            "nvidia*.ko*",
+            "depmod -a",
+            "dracut --no-hostonly",
+            "/usr/share/lyraster/gpu-variant",
+        ):
+            assert needle in p6, f"06-nvidia-open.sh missing expected NVIDIA Open contract {needle!r}"
+        return "Containerfile.nvidia, 06-nvidia-open.sh, kargs.d/20-nvidia.toml, modprobe.d, and environment.d verified"
+
+    v.check("contracts", "nvidia_open_variant", check_nvidia_open_variant)
 
     def check_os_release() -> str:
         txt = v.read_text("system_files/usr/lib/os-release")
@@ -1324,7 +1445,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
 
     def check_lyraster_cli() -> str:
         cli = v.read_text("system_files/usr/bin/lyraster")
-        for subcmd in ("info", "about", "apps", "install", "remove", "theme", "theme-sync", "update", "autologin", "audio", "dev-shell"):
+        for subcmd in ("info", "about", "apps", "install", "remove", "theme", "theme-sync", "update", "nvidia", "autologin", "audio", "dev-shell"):
             assert subcmd in cli, f"lyraster CLI missing subcommand {subcmd!r}"
         assert "/usr/bin/lyraster-about" in cli, "lyraster about must invoke /usr/bin/lyraster-about"
         assert "/usr/libexec/lyraster-niri-session" in cli, (
@@ -1339,6 +1460,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "status --json" in cli and ".status.staged" in cli, (
             "lyraster update must check staged status via privileged bootc status --json"
         )
+        assert "bootc switch" in cli and "gpu-variant" in cli and "Secure Boot" in cli, (
+            "lyraster nvidia must use bootc switch, read gpu-variant, and print Secure Boot note"
+        )
         assert "--no-noctalia" in cli, "lyraster theme must support --no-noctalia flag"
         assert "noctalia msg theme-mode-set" in cli, "lyraster theme must invoke noctalia msg theme-mode-set"
         assert "noctalia msg wallpaper-get" in cli and "noctalia msg wallpaper-set" in cli, (
@@ -1350,7 +1474,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "/etc/xdg/noctalia" in cli and "config.toml" in cli, (
             "lyraster dev-shell must copy /etc/xdg/noctalia/config.toml"
         )
-        return "lyraster CLI implements all 11 subcommands (incl. about/apps/install), Noctalia IPC, and locale-safe autologin"
+        return "lyraster CLI implements all 12 subcommands (incl. nvidia/about/apps/install), Noctalia IPC, and locale-safe autologin"
 
     v.check("contracts", "lyraster_cli", check_lyraster_cli)
 

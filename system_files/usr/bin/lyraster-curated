@@ -9,6 +9,7 @@ import hashlib
 import json
 import locale
 import os
+import platform
 import shutil
 import stat
 import subprocess
@@ -73,12 +74,37 @@ def launch_about_window() -> tuple[bool, str]:
         return False, str(exc)
 
 
-def load_catalog(path: Path = CATALOG_PATH) -> list[dict[str, Any]]:
+def current_arch() -> str:
+    return (os.environ.get("LYRASTER_ARCH") or platform.machine() or "").strip()
+
+
+def load_raw_catalog(path: Path = CATALOG_PATH) -> list[dict[str, Any]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     groups = data.get("groups", [])
     if not isinstance(groups, list):
         raise ValueError("curated-apps.json: 'groups' must be a list")
     return groups
+
+
+def filter_catalog_for_arch(
+    groups: list[dict[str, Any]], arch: str | None = None
+) -> list[dict[str, Any]]:
+    active_arch = current_arch() if arch is None else arch
+    filtered: list[dict[str, Any]] = []
+    for grp in groups:
+        visible_apps = []
+        for item in grp.get("apps", []):
+            arches = item.get("arches")
+            if arches and active_arch not in arches:
+                continue
+            visible_apps.append(item)
+        if visible_apps:
+            filtered.append({**grp, "apps": visible_apps})
+    return filtered
+
+
+def load_catalog(path: Path = CATALOG_PATH, arch: str | None = None) -> list[dict[str, Any]]:
+    return filter_catalog_for_arch(load_raw_catalog(path), arch=arch)
 
 
 def get_installed_flatpaks() -> set[str]:
@@ -429,9 +455,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.install or args.remove:
         target_id = (args.install or args.remove).strip().lower()
         do_install = bool(args.install)
-        for grp in load_catalog():
+        active_arch = current_arch()
+        zh = is_zh_locale()
+        for grp in load_raw_catalog():
             for item in grp.get("apps", []):
                 if item["id"] == target_id:
+                    arches = item.get("arches")
+                    if arches and active_arch not in arches:
+                        arch_list = ", ".join(arches)
+                        if zh:
+                            print(
+                                f"lyraster-curated: {item['id']} 仅支持 {arch_list} 架构（当前架构：{active_arch}）",
+                                file=sys.stderr,
+                            )
+                        else:
+                            print(
+                                f"lyraster-curated: {item['id']} is only available on {arch_list} (current arch: {active_arch})",
+                                file=sys.stderr,
+                            )
+                        return 1
                     ok, err = run_app_action(item, do_install)
                     if not ok:
                         print(f"lyraster-curated: {item['name']} failed: {err}", file=sys.stderr)

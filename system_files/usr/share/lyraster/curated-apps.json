@@ -123,6 +123,22 @@
           "ref": "com.vscodium.codium"
         }
       ]
+    },
+    {
+      "id": "gaming",
+      "title_zh": "游戏",
+      "title_en": "Gaming",
+      "apps": [
+        {
+          "id": "steam",
+          "name": "Steam",
+          "summary_zh": "PC 游戏平台与 Proton 游戏兼容层",
+          "summary_en": "PC gaming platform with Proton compatibility",
+          "kind": "flatpak",
+          "ref": "com.valvesoftware.Steam",
+          "arches": ["x86_64"]
+        }
+      ]
     }
   ]
 }

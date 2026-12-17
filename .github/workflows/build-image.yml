@@ -8,6 +8,11 @@ on:
         required: false
         default: ""
         type: string
+      codename_tag:
+        description: "Optional codename tag to publish (e.g. arpeggio); defaults to lowercase VERSION_CODENAME when releasing"
+        required: false
+        default: ""
+        type: string
   push:
     tags:
       - "LYR-*"
@@ -80,6 +85,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Log in to GHCR
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
@@ -88,6 +96,7 @@ jobs:
         shell: bash
         env:
           INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          INPUT_CODENAME_TAG: ${{ inputs.codename_tag }}
         run: |
           set -euo pipefail
           podman manifest create lyraster-manifest
@@ -96,10 +105,25 @@ jobs:
 
           podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
 
+          tag_lower=""
           if [[ "${{ github.ref }}" == refs/tags/LYR-* ]]; then
             tag_lower=$(printf '%s' "${{ github.ref_name }}" | tr '[:upper:]' '[:lower:]')
-            podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag_lower}"
           elif [ -n "${INPUT_IMAGE_TAG}" ]; then
             tag_lower=$(printf '%s' "${INPUT_IMAGE_TAG}" | tr '[:upper:]' '[:lower:]')
+          fi
+
+          if [ -n "${tag_lower}" ] && [ "${tag_lower}" != "latest" ]; then
             podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${tag_lower}"
+          fi
+
+          codename_tag=""
+          if [ -n "${INPUT_CODENAME_TAG}" ]; then
+            codename_tag=$(printf '%s' "${INPUT_CODENAME_TAG}" | tr '[:upper:]' '[:lower:]')
+          elif [ -n "${tag_lower}" ] && [ -r system_files/usr/share/lyraster/os-release ]; then
+            codename_raw=$(awk -F= '$1 == "VERSION_CODENAME" {sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit}' system_files/usr/share/lyraster/os-release)
+            codename_tag=$(printf '%s' "${codename_raw}" | tr '[:upper:]' '[:lower:]')
+          fi
+
+          if [ -n "${codename_tag}" ] && [ "${codename_tag}" != "latest" ] && [ "${codename_tag}" != "${tag_lower}" ]; then
+            podman manifest push --all lyraster-manifest "docker://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${codename_tag}"
           fi

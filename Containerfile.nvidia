@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+ARG BASE_IMAGE=ghcr.io/lyraster/lyrasteros:arpeggio
+FROM ${BASE_IMAGE}
+
+LABEL org.opencontainers.image.title="LyrasterOS (LYR-01 Arpeggio · NVIDIA)" \
+      org.opencontainers.image.version="LYR-01" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.url="https://lyraster.com" \
+      org.opencontainers.image.source="https://github.com/lyraster/LyrasterOS"
+
+COPY system_files_nvidia/ /
+COPY build_files/06-nvidia-open.sh /tmp/build_files/06-nvidia-open.sh
+
+RUN chmod +x /tmp/build_files/06-nvidia-open.sh \
+    && /tmp/build_files/06-nvidia-open.sh \
+    && rm -rf /tmp/build_files /var/cache/* /var/log/* /var/lib/dnf/* /tmp/* /var/tmp/*
+
+RUN bootc container lint

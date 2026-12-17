@@ -776,19 +776,177 @@ exit 0
 
         env_curated = dict(env_en)
         env_curated["LYRASTER_CURATED_CATALOG"] = str(catalog)
-        res_list = subprocess.run(
+
+        # aarch64 hides x86_64-only Steam (12 apps) and refuses --install steam cleanly
+        env_arm = dict(env_curated, LYRASTER_ARCH="aarch64")
+        res_arm = subprocess.run(
             [sys.executable, str(curated_bin), "--list"],
-            env=env_curated,
+            env=env_arm,
             capture_output=True,
             text=True,
             check=False,
         )
-        self.assertEqual(res_list.returncode, 0, res_list.stderr)
+        self.assertEqual(res_arm.returncode, 0, res_arm.stderr)
         for app_id in (
             "libreoffice", "papers", "apostrophe", "showtime", "amberol",
             "resources", "warehouse", "flatseal", "localsend", "homebrew", "boxbuddy", "vscodium",
         ):
-            self.assertIn(f"  {app_id} ", res_list.stdout)
+            self.assertIn(f"  {app_id} ", res_arm.stdout)
+        self.assertNotIn("  steam ", res_arm.stdout)
+        self.assertNotIn("Gaming", res_arm.stdout)
+
+        res_arm_steam_en = subprocess.run(
+            [sys.executable, str(curated_bin), "--install", "steam"],
+            env=env_arm,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(res_arm_steam_en.returncode, 0)
+        self.assertIn("x86_64", res_arm_steam_en.stderr)
+
+        env_arm_zh = dict(env_zh, LYRASTER_CURATED_CATALOG=str(catalog), LYRASTER_ARCH="aarch64")
+        res_arm_steam_zh = subprocess.run(
+            [sys.executable, str(curated_bin), "--install", "steam"],
+            env=env_arm_zh,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(res_arm_steam_zh.returncode, 0)
+        self.assertIn("仅支持 x86_64", res_arm_steam_zh.stderr)
+
+        # x86_64 shows all 13 apps including Steam under Gaming
+        env_x86 = dict(env_curated, LYRASTER_ARCH="x86_64")
+        res_x86 = subprocess.run(
+            [sys.executable, str(curated_bin), "--list"],
+            env=env_x86,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_x86.returncode, 0, res_x86.stderr)
+        self.assertIn("Gaming", res_x86.stdout)
+        self.assertIn("  steam ", res_x86.stdout)
+
+    def test_lyraster_nvidia_cli_transitions_and_guards(self) -> None:
+        """lyraster nvidia enforces x86_64 guard, symmetric tag switches, idempotency, and sudo fallback."""
+        cli = REPO_ROOT / "system_files/usr/bin/lyraster"
+        os_release_file = str(REPO_ROOT / "system_files/usr/share/lyraster/os-release")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            bindir = root / "bin"
+            home = root / "home"
+            bindir.mkdir(parents=True)
+            home.mkdir(parents=True)
+            switch_log = root / "switch.log"
+            ref_file = root / "booted_ref.txt"
+            variant_file = root / "gpu-variant"
+
+            # Fake bootc: status --json requires FAKE_SUDO=1 (simulating root-only bootc status)
+            make_stub(
+                bindir / "bootc",
+                f'''if [ "${{1:-}}" = "status" ] && [ "${{2:-}}" = "--json" ]; then
+  if [ "${{FAKE_SUDO:-0}}" != "1" ] && [ "$(id -u)" -ne 0 ]; then
+    echo "bootc status requires root" >&2
+    exit 1
+  fi
+  ref="$(cat "{ref_file}" 2>/dev/null || true)"
+  printf '{{"status":{{"booted":{{"image":{{"image":{{"image":"%s"}}}}}}}}}}\\n' "$ref"
+  exit 0
+fi
+if [ "${{1:-}}" = "switch" ]; then
+  echo "switch:$2" >> "{switch_log}"
+  exit 0
+fi
+exit 0
+''',
+            )
+            # Fake sudo: fails on -n (uncached ticket), succeeds interactively and sets FAKE_SUDO=1
+            make_stub(
+                bindir / "sudo",
+                '''if [ "${1:-}" = "-n" ]; then
+  exit 1
+fi
+export FAKE_SUDO=1
+exec "$@"
+''',
+            )
+
+            base_env = {
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "HOME": str(home),
+                "LYRASTER_OS_RELEASE_FILE": os_release_file,
+                "LYRASTER_GPU_VARIANT_FILE": str(variant_file),
+            }
+
+            # 1. status on standard image (does not prompt via interactive sudo)
+            ref_file.write_text("ghcr.io/lyraster/lyrasteros:arpeggio\n", encoding="utf-8")
+            res_st = subprocess.run(["bash", str(cli), "nvidia", "status"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_st.returncode, 0, res_st.stderr)
+            self.assertIn("nvidia: off (standard)", res_st.stdout)
+
+            # 2. aarch64 refuses `lyraster nvidia on`
+            res_arm = subprocess.run(["bash", str(cli), "nvidia", "on"], env=dict(base_env, LYRASTER_ARCH="aarch64"), capture_output=True, text=True, check=False)
+            self.assertNotEqual(res_arm.returncode, 0)
+            self.assertIn("x86_64", res_arm.stderr)
+            self.assertFalse(switch_log.exists())
+
+            # 3. x86_64 :arpeggio -> :arpeggio-nvidia (via interactive sudo status fallback)
+            res_on_arp = subprocess.run(["bash", str(cli), "nvidia", "on"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_on_arp.returncode, 0, res_on_arp.stderr)
+            self.assertIn("Secure Boot", res_on_arp.stdout)
+            self.assertEqual(switch_log.read_text(encoding="utf-8").strip().splitlines()[-1], "switch:ghcr.io/lyraster/lyrasteros:arpeggio-nvidia")
+
+            # 4. x86_64 :lyr-01 -> :arpeggio-nvidia
+            ref_file.write_text("ghcr.io/lyraster/lyrasteros:lyr-01\n", encoding="utf-8")
+            res_on_lyr = subprocess.run(["bash", str(cli), "nvidia", "on"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_on_lyr.returncode, 0, res_on_lyr.stderr)
+            self.assertEqual(switch_log.read_text(encoding="utf-8").strip().splitlines()[-1], "switch:ghcr.io/lyraster/lyrasteros:arpeggio-nvidia")
+
+            # 5. x86_64 :latest -> :nvidia
+            ref_file.write_text("ghcr.io/lyraster/lyrasteros:latest\n", encoding="utf-8")
+            res_on_lat = subprocess.run(["bash", str(cli), "nvidia", "on"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_on_lat.returncode, 0, res_on_lat.stderr)
+            self.assertEqual(switch_log.read_text(encoding="utf-8").strip().splitlines()[-1], "switch:ghcr.io/lyraster/lyrasteros:nvidia")
+
+            # 6. idempotent `on` when already on :arpeggio-nvidia + `status` & `info` GPU line
+            variant_file.write_text("nvidia-open\n", encoding="utf-8")
+            ref_file.write_text("ghcr.io/lyraster/lyrasteros:arpeggio-nvidia\n", encoding="utf-8")
+            before_count = len(switch_log.read_text(encoding="utf-8").strip().splitlines())
+            res_idem_on = subprocess.run(["bash", str(cli), "nvidia", "on"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_idem_on.returncode, 0, res_idem_on.stderr)
+            self.assertIn("already enabled", res_idem_on.stdout)
+            self.assertEqual(len(switch_log.read_text(encoding="utf-8").strip().splitlines()), before_count)
+
+            res_st_on = subprocess.run(["bash", str(cli), "nvidia", "status"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_st_on.returncode, 0, res_st_on.stderr)
+            self.assertIn("nvidia: on (nvidia-open)", res_st_on.stdout)
+
+            res_info = subprocess.run(["bash", str(cli), "info"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_info.returncode, 0, res_info.stderr)
+            self.assertIn("GPU:     NVIDIA Open (nvidia-open)", res_info.stdout)
+
+            # 7. `off` on :arpeggio-nvidia -> :arpeggio
+            res_off_arp = subprocess.run(["bash", str(cli), "nvidia", "off"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_off_arp.returncode, 0, res_off_arp.stderr)
+            self.assertEqual(switch_log.read_text(encoding="utf-8").strip().splitlines()[-1], "switch:ghcr.io/lyraster/lyrasteros:arpeggio")
+
+            # 8. `off` on :nvidia -> :latest
+            ref_file.write_text("ghcr.io/lyraster/lyrasteros:nvidia\n", encoding="utf-8")
+            res_off_lat = subprocess.run(["bash", str(cli), "nvidia", "off"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_off_lat.returncode, 0, res_off_lat.stderr)
+            self.assertEqual(switch_log.read_text(encoding="utf-8").strip().splitlines()[-1], "switch:ghcr.io/lyraster/lyrasteros:latest")
+
+            # 9. idempotent `off` when already standard
+            variant_file.unlink()
+            ref_file.write_text("ghcr.io/lyraster/lyrasteros:arpeggio\n", encoding="utf-8")
+            before_off_count = len(switch_log.read_text(encoding="utf-8").strip().splitlines())
+            res_idem_off = subprocess.run(["bash", str(cli), "nvidia", "off"], env=dict(base_env, LYRASTER_ARCH="x86_64"), capture_output=True, text=True, check=False)
+            self.assertEqual(res_idem_off.returncode, 0, res_idem_off.stderr)
+            self.assertIn("already on standard image", res_idem_off.stdout)
+            self.assertEqual(len(switch_log.read_text(encoding="utf-8").strip().splitlines()), before_off_count)
 
     def test_session_init_systemd_user_accepts_starting_and_degraded(self) -> None:
         """lyraster-session-init must use lyraster-desktop.target when is-system-running returns starting/degraded (exit 1)."""

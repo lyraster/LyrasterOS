@@ -12,13 +12,13 @@ An immutable, dual-architecture (`x86_64` / `aarch64`) Linux operating system fa
 
 | Edition | Version | Base | OCI Tags | Documentation |
 |---|---|---|---|---|
-| **Desktop Edition** | `LYR-01 Arpeggio` | Fedora 44 `bootc` | `:lyr-01`, `:latest` | **[docs/arpeggio.md](docs/arpeggio.md)** |
+| **Desktop Edition** | `LYR-01 Arpeggio` | Fedora 44 `bootc` | `:latest`, `:arpeggio`, `:lyr-01` (Standard) · `:nvidia`, `:arpeggio-nvidia` (NVIDIA Open, `x86_64`) | **[docs/arpeggio.md](docs/arpeggio.md)** |
 | **Container Edition** | `LYR-EX Amaryllis` | Alpine Linux 3.22 (~56 MB) | `:amaryllis`, `:lyr-ex` | **[extra/amaryllis/README.md](extra/amaryllis/README.md)** |
 
 ### Desktop Edition — `LYR-01 Arpeggio`
-- Immutable Fedora 44 `bootc` workstation with atomic OTA updates (`lyraster update`) and UEFI ISO / QCOW2 images on [GitHub Releases](https://github.com/lyraster/LyrasterOS/releases).
+- Immutable Fedora 44 `bootc` workstation with atomic OTA updates (`lyraster update`), full RPM Fusion hardware video codecs, optional `x86_64` NVIDIA Open image (`lyraster nvidia on`), and UEFI ISO / QCOW2 images on [GitHub Releases](https://github.com/lyraster/LyrasterOS/releases).
 - Minimal Wayland desktop pairing **Niri** + **Noctalia Shell v5** with live **Observatory** (dark) & **Conservatory** (light) dual themes and zero first-boot popups.
-- Lean base + **Lyraster Curated** (`lyraster apps`) one-click installer for 12 dual-arch apps. → **[Full Guide](docs/arpeggio.md)**
+- Lean base + **Lyraster Curated** (`lyraster apps`) one-click installer for 12 dual-arch apps plus `Steam` on `x86_64`. → **[Full Guide](docs/arpeggio.md)**
 
 ### Container Edition — `LYR-EX Amaryllis`
 - Lightweight Alpine Linux 3.22 (~56 MB) dual-arch image with `gcompat` + `libstdc++` glibc compatibility and an empty `ENTRYPOINT`.

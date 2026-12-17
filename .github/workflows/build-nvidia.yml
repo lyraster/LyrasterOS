@@ -1,0 +1,113 @@
+name: Build NVIDIA OCI Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: "Base OCI tag on ghcr.io/lyraster/lyrasteros to layer NVIDIA Open drivers on"
+        required: false
+        default: "arpeggio"
+        type: string
+      codename_tag:
+        description: "Codename NVIDIA tag to publish (e.g. arpeggio-nvidia)"
+        required: false
+        default: "arpeggio-nvidia"
+        type: string
+      publish_rolling:
+        description: "Also publish rolling :nvidia tag"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: lyraster/lyrasteros
+
+jobs:
+  test:
+    name: Static & Regression Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run LyrasterOS checks
+        run: bash tests/run_checks.sh
+
+  build-nvidia:
+    name: Build NVIDIA Open (x86_64)
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /opt/hostedtoolcache || true
+          df -h
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+
+      - name: Build NVIDIA Open OCI image (x86_64)
+        env:
+          BASE_TAG: ${{ inputs.base_tag || 'arpeggio' }}
+          CODENAME_TAG: ${{ inputs.codename_tag || 'arpeggio-nvidia' }}
+        run: |
+          set -euo pipefail
+          base_lower=$(printf '%s' "${BASE_TAG}" | tr '[:upper:]' '[:lower:]')
+          codename_lower=$(printf '%s' "${CODENAME_TAG}" | tr '[:upper:]' '[:lower:]')
+          base_ref="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${base_lower}"
+          out_ref="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${codename_lower}"
+          podman build \
+            --platform linux/amd64 \
+            --format oci \
+            --build-arg "BASE_IMAGE=${base_ref}" \
+            -t "${out_ref}" \
+            -f Containerfile.nvidia \
+            .
+
+      - name: Smoke test NVIDIA Open image
+        env:
+          CODENAME_TAG: ${{ inputs.codename_tag || 'arpeggio-nvidia' }}
+        run: |
+          set -euo pipefail
+          codename_lower=$(printf '%s' "${CODENAME_TAG}" | tr '[:upper:]' '[:lower:]')
+          out_ref="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${codename_lower}"
+          podman run --rm "${out_ref}" bash -euo pipefail -c '
+            bootc container lint
+            grep -qx "nvidia-open" /usr/share/lyraster/gpu-variant
+            find /usr/lib/modules -name "nvidia*.ko*" | grep -q .
+            rpm -q xorg-x11-drv-nvidia egl-wayland libva-nvidia-driver
+            echo "NVIDIA_OPEN_SMOKE_OK"
+          '
+
+      - name: Push NVIDIA Open OCI tags
+        env:
+          CODENAME_TAG: ${{ inputs.codename_tag || 'arpeggio-nvidia' }}
+          PUBLISH_ROLLING: ${{ inputs.publish_rolling }}
+        run: |
+          set -euo pipefail
+          codename_lower=$(printf '%s' "${CODENAME_TAG}" | tr '[:upper:]' '[:lower:]')
+          codename_ref="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${codename_lower}"
+          podman push "${codename_ref}"
+          if [ "${PUBLISH_ROLLING}" = "true" ] && [ "${codename_lower}" != "nvidia" ]; then
+            rolling_ref="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:nvidia"
+            podman tag "${codename_ref}" "${rolling_ref}"
+            podman push "${rolling_ref}"
+          fi

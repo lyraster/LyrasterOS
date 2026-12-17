@@ -6,7 +6,7 @@ An immutable, dual-architecture (`x86_64` / `aarch64`) Fedora 44 `bootc` desktop
 
 `LYR-01 Arpeggio` pairs the **Observatory** (dusk-violet and warm-amber dark) and **Conservatory** (light) visual themes with a clean Wayland desktop built on **Niri**, **Noctalia Shell v5**, and an atomic OCI-native lifecycle tailored for virtual machines (Parallels Desktop on Apple Silicon, UTM, QEMU/KVM) as well as bare-metal UEFI workstations.
 
-- **OCI Image**: `ghcr.io/lyraster/lyrasteros:lyr-01` · `ghcr.io/lyraster/lyrasteros:latest`
+- **OCI Image**: `ghcr.io/lyraster/lyrasteros:latest` · `:arpeggio` · `:lyr-01` (Standard) · `:nvidia` · `:arpeggio-nvidia` (NVIDIA Open, `x86_64`)
 - **Base**: `quay.io/fedora/fedora-bootc:44` (`linux/amd64` & `linux/arm64`)
 - **Releases**: [GitHub Releases](https://github.com/lyraster/LyrasterOS/releases)
 - **License**: [GNU GPL v3.0](../LICENSE) (`GPL-3.0-or-later`, code, configs & procedural media) · [ASSETS-LICENSE.md](../ASSETS-LICENSE.md) (brand marks & identity — All Rights Reserved)
@@ -29,11 +29,11 @@ LyrasterOS builds declaratively from a single `Containerfile` into multi-archite
 | **Input Method** | **`fcitx5`** + Chinese Pinyin | Preconfigured Wayland `XMODIFIERS`/`QT_IM_MODULES=wayland;fcitx`/`SDL_IM_MODULE` environment with `fcitx5-chinese-addons` (`keyboard-us` + `pinyin`) and silent first-run (`FirstRun=False`, no cloud-pinyin popup) |
 | **Typography** | Offline editorial font stack | `Cormorant Garamond`, `DM Sans`, `JetBrains Mono`, `Noto Sans/Serif CJK SC`, `Noto Emoji` |
 | **Terminal & Shells** | **Kitty** + **`zsh`** (default) + **`fish`** | Subtle Kitty `0.80` background translucency, dynamic hostname prompts (`@%m` / `prompt_hostname`), rose-red root Bash prompt, Kitty remote-control live recoloring, and `fastfetch` with Lyraster monogram |
-| **Desktop & Apps** | Slimmed base + **Lyraster Curated** | Lean base (`firefox`, `nautilus`, `file-roller`, `loupe`, `gnome-text-editor`, `gnome-calculator`, silent `clash-verge` preinstall with `setcap` TUN capabilities & Wayland VM config) + **Lyraster Curated** (`lyraster-curated` / `lyraster apps`) offering one-click install of 12 dual-arch apps (`LibreOffice`, `Papers`, `Apostrophe`, `Showtime`, `Amberol`, `Resources`, `Warehouse`, `Flatseal`, `LocalSend`, `Homebrew`, `BoxBuddy`, `VSCodium`) |
+| **Desktop & Apps** | Slimmed base + **Lyraster Curated** | Lean base (`firefox`, `nautilus`, `file-roller`, `loupe`, `gnome-text-editor`, `gnome-calculator`, silent `clash-verge` preinstall with `setcap` TUN capabilities & Wayland VM config, plus `steam-devices` on `x86_64`) + **Lyraster Curated** (`lyraster-curated` / `lyraster apps`) offering one-click install of 12 dual-arch apps (`LibreOffice`, `Papers`, `Apostrophe`, `Showtime`, `Amberol`, `Resources`, `Warehouse`, `Flatseal`, `LocalSend`, `Homebrew`, `BoxBuddy`, `VSCodium`) plus `Steam` (`com.valvesoftware.Steam`) on `x86_64` |
 | **Settings & Toolchain** | Hardware & dev utilities | `nwg-displays`, `pavucontrol`, `blueman`, `nm-connection-editor`, `yazi`, `neovim`, `btop`, `ripgrep`, `fd-find`, `flatpak` (Flathub), `distrobox` |
 | **Browser** | **Firefox** (Wayland native) | `MOZ_ENABLE_WAYLAND=1`, telemetry disabled, blank start page (`about:blank`), **Bing** default search engine |
 | **Startup Chime** | `arpeggio.wav` | Gentle ~1.5s synthesized D minor 9 / Lyra arpeggio played via PipeWire on session start (enabled by default; toggleable via `lyraster audio`) |
-| **VM Graphics** | `virtio-gpu` + Mesa DRI/Vulkan | Full `mesa-dri-drivers` and `mesa-vulkan-drivers` out of the box with low-overhead visuals |
+| **Video Codecs & GPU** | RPM Fusion freeworld + Mesa / Intel / NVIDIA | Multi-arch hardware codecs (`ffmpeg`, `libavcodec-freeworld`, `mesa-va-drivers-freeworld`, GStreamer plugins, `libva-utils`), `intel-media-driver` (`x86_64`), full `virtio-gpu` + Mesa DRI/Vulkan, and optional `nvidia-open` + `libva-nvidia-driver` (`x86_64`) |
 
 ### Dual-Theme Palette
 
@@ -129,15 +129,34 @@ When an update is staged, reboot to activate the new deployment (`bootc status` 
 |---|---|
 | `lyraster info` | Displays the Lyraster ASCII monogram, `OS: LyrasterOS`, `Version: LYR-01 Arpeggio`, active theme, kernel & architecture, and `bootc status` summary |
 | `lyraster about [--text]` | Opens the minimalist native GTK4 **About LyrasterOS** window (or prints a plain-text system & hardware summary when `--text` is passed or on a headless TTY) |
-| `lyraster apps` | Opens **Lyraster Curated** (`lyraster-curated`), the native GTK4 one-click installer for the 12 curated dual-arch apps |
-| `lyraster install [list\|<id>]` | Lists all 12 curated apps (`list`) or installs a curated app by ID from the terminal |
+| `lyraster apps` | Opens **Lyraster Curated** (`lyraster-curated`), the native GTK4 one-click installer for curated apps (12 dual-arch + `Steam` on `x86_64`) |
+| `lyraster install [list\|<id>]` | Lists curated apps for the current architecture (`list`) or installs a curated app by ID from the terminal |
 | `lyraster remove <id>` | Uninstalls a curated app by ID |
 | `lyraster theme [observatory\|conservatory\|toggle] [--no-noctalia]` | Switches theme atomically across Noctalia (mode + built-in wallpaper), Niri focus/border colors, running Kitty sockets, and GTK3/GTK4 (`gtk.css` + `gsettings`) |
 | `lyraster theme-sync <dark\|light>` | Hook handler invoked by Noctalia `theme_mode_changed` to keep Niri/Kitty/GTK and built-in wallpapers in sync |
 | `lyraster update` | Runs `sudo bootc upgrade` with status output and reboot prompt when a new image is staged |
+| `lyraster nvidia [on\|off\|status]` | Atomically switches between the standard and NVIDIA Open (`x86_64`) OCI image (`:arpeggio-nvidia` / `:nvidia`), or inspects current GPU variant status |
 | `lyraster autologin [on [user]\|off\|status]` | Enables, disables, or inspects `greetd` `[initial_session]` autologin via `/usr/libexec/lyraster-niri-session` (note: autologin uses a passwordless default keyring; disabling autologin prints steps to switch back to an encrypted login keyring) |
 | `lyraster audio [on\|off\|test]` | Controls startup Arpeggio chime (`~/.config/lyraster/audio`) or plays `/usr/share/lyraster/audio/arpeggio.wav` via PipeWire |
 | `lyraster dev-shell [--force]` | Copies `/etc/xdg/noctalia/config.toml` to `~/.config/noctalia/config.toml` (updating `~/.config/lyraster/noctalia-config.sha256`) for live shell customization while preserving `~/.config/noctalia/palettes/` |
+
+---
+
+## NVIDIA Open Variant (`x86_64`)
+
+For `x86_64` workstations and laptops with modern NVIDIA GPUs (**Turing GTX 16xx** and **RTX 20 / 30 / 40 / 50 series**), LyrasterOS publishes a dedicated `nvidia-open` child OCI image pre-built with open kernel modules, `egl-wayland`, `xorg-x11-drv-nvidia-cuda-libs`, `libva-nvidia-driver` (`LIBVA_DRIVER_NAME=nvidia`, `NVD_BACKEND=direct`), and `bootc` kernel arguments blacklisting `nouveau`:
+
+- **Symmetric OCI Tags**: `ghcr.io/lyraster/lyrasteros:nvidia` (rolling) · `ghcr.io/lyraster/lyrasteros:arpeggio-nvidia` (codename-pinned)
+
+Install the standard ISO first, then switch atomically in one command:
+
+```bash
+lyraster nvidia status   # Check active GPU variant and booted image ref
+lyraster nvidia on       # Switch to :arpeggio-nvidia (or :nvidia) via bootc switch
+lyraster nvidia off      # Switch back to :arpeggio (or :latest)
+```
+
+> **UEFI Secure Boot**: Because the `nvidia-open` kernel modules are compiled as out-of-tree `akmod` modules, ensure **Secure Boot is disabled** in your UEFI/BIOS before rebooting into the NVIDIA Open image.
 
 ---
 
