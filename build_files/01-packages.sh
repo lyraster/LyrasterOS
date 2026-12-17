@@ -50,6 +50,7 @@ dnf -y install \
     gnome-text-editor \
     gnome-calculator \
     gtk4 \
+    gtk4-layer-shell \
     libadwaita \
     python3-gobject \
     kitty \

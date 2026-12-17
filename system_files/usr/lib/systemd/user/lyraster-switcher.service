@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=LyrasterOS 3D Window Switcher Daemon (Arcade & Cascade)
+PartOf=lyraster-desktop.target graphical-session.target
+After=graphical-session.target
+ConditionPathExists=/usr/bin/lyraster-switcher
+
+[Service]
+Type=simple
+Environment=LD_PRELOAD=/usr/lib64/libgtk4-layer-shell.so.0
+ExecStart=/usr/bin/lyraster-switcher daemon
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+
+[Install]
+WantedBy=graphical-session.target

@@ -11,4 +11,12 @@ layout {
         active-color "#221a3647"
         inactive-color "#221a3614"
     }
+
+    shadow {
+        on
+        softness 24
+        spread 2
+        offset x=0 y=8
+        color "#2619441f"
+    }
 }

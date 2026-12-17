@@ -316,15 +316,16 @@ def run_gui() -> int:
             # Links
             links_group = Adw.PreferencesGroup()
             links_group.set_title("相关链接" if zh else "Links")
+            website_title = "Lyraster官网" if zh else "Lyraster Official Site"
             for title, subtitle, url in (
-                ("lyraster.com", WEBSITE_URL, WEBSITE_URL),
+                (website_title, WEBSITE_URL, WEBSITE_URL),
                 ("GitHub", GITHUB_URL, GITHUB_URL),
             ):
                 link_row = Adw.ActionRow()
                 link_row.set_title(GLib.markup_escape_text(title))
                 link_row.set_subtitle(GLib.markup_escape_text(subtitle))
                 link_row.set_activatable(True)
-                ext_icon = Gtk.Image.new_from_icon_name("external-link-symbolic")
+                ext_icon = Gtk.Image.new_from_icon_name("go-next-symbolic")
                 ext_icon.set_valign(Gtk.Align.CENTER)
                 link_row.add_suffix(ext_icon)
                 link_row.connect("activated", self._on_link_activated, url)

@@ -1167,6 +1167,66 @@ exit 0
         self.assertEqual(res_box.returncode, 0, res_box.stderr)
         self.assertIn("@Amaryllis", res_box.stdout)
 
+    def test_lyraster_switcher_self_test_and_cli(self) -> None:
+        """lyraster-switcher --self-test passes headless, exits cleanly without display, and lyraster switcher delegates."""
+        switcher_bin = REPO_ROOT / "system_files/usr/bin/lyraster-switcher"
+        cli = REPO_ROOT / "system_files/usr/bin/lyraster"
+
+        res_self = subprocess.run(
+            [sys.executable, str(switcher_bin), "--self-test"],
+            env={
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "LYRASTER_TOKENS_PATH": str(REPO_ROOT / "system_files/usr/share/lyraster/branding/tokens.json"),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_self.returncode, 0, res_self.stderr)
+        self.assertIn("self-test PASS", res_self.stdout)
+
+        # Without WAYLAND_DISPLAY/DISPLAY, standalone toggle exits cleanly non-zero without hanging
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res_headless = subprocess.run(
+                [sys.executable, str(switcher_bin), "toggle", "--mode", "arcade"],
+                env={"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": tmpdir},
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            self.assertNotEqual(res_headless.returncode, 0)
+            self.assertIn("no Wayland or X11 display", res_headless.stderr)
+
+            # `lyraster switcher` rejects invalid mode and delegates valid modes cleanly
+            res_bad = subprocess.run(
+                ["bash", str(cli), "switcher", "bogus"],
+                env={"PATH": "/usr/bin:/bin", "HOME": tmpdir},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_bad.returncode, 0)
+            self.assertIn("arcade", res_bad.stderr)
+
+            bindir = Path(tmpdir) / "bin"
+            bindir.mkdir()
+            log_file = Path(tmpdir) / "switcher.log"
+            make_stub(bindir / "lyraster-switcher", f'echo "$*" >> "{log_file}"\n')
+            for mode in ("arcade", "cascade"):
+                res_ok = subprocess.run(
+                    ["bash", str(cli), "switcher", mode],
+                    env={"PATH": f"{bindir}:/usr/bin:/bin", "HOME": tmpdir},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            self.assertEqual(
+                log_file.read_text(encoding="utf-8").strip().splitlines(),
+                ["toggle --mode arcade", "toggle --mode cascade"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

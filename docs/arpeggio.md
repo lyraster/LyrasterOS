@@ -129,6 +129,7 @@ When an update is staged, reboot to activate the new deployment (`bootc status` 
 |---|---|
 | `lyraster info` | Displays the Lyraster ASCII monogram, `OS: LyrasterOS`, `Version: LYR-01 Arpeggio`, active theme, kernel & architecture, and `bootc status` summary |
 | `lyraster about [--text]` | Opens the minimalist native GTK4 **About LyrasterOS** window (or prints a plain-text system & hardware summary when `--text` is passed or on a headless TTY) |
+| `lyraster switcher [arcade\|cascade]` | Toggles the native GPU-accelerated 3D window switcher in **Arcade** or **Cascade** mode (sticky, VM-safe) |
 | `lyraster apps` | Opens **Lyraster Curated** (`lyraster-curated`), the native GTK4 one-click installer for curated apps (12 dual-arch + `Steam` on `x86_64`) |
 | `lyraster install [list\|<id>]` | Lists curated apps for the current architecture (`list`) or installs a curated app by ID from the terminal |
 | `lyraster remove <id>` | Uninstalls a curated app by ID |
@@ -173,6 +174,19 @@ lyraster nvidia off      # Switch back to :arpeggio (or :latest)
 
 ---
 
+## Motion, Glass & 3D Window Switcher (`Arcade` & `Cascade`)
+
+LyrasterOS aligns compositor motion and surface optics with the [`lyraster.com`](https://lyraster.com) visual language:
+
+- **Zero-Bounce Motion Constitution**: Niri 26.04 uses critically damped (`damping-ratio=1.0`) springs for view, workspace, window, and overview transitions, paired with `cubic-bezier(0.16, 1.0, 0.3, 1.0)` open/close shaders (fast launch, silky exponential-out settle, zero overshoot) and `fade` transitions in Noctalia Shell.
+- **Restrained Native Glass**: Niri's native `blur` applies exclusively to floating chrome (`lyraster-switcher` overlay) and translucent Kitty terminals (`background-effect { blur true; xray true; }`), paired with soft dual-theme elevation shadows in `observatory.kdl` and `conservatory.kdl`.
+- **Dual-Mode 3D Switcher (`lyraster-switcher`)**: A resident GTK4 + `Gtk4LayerShell` + `Gsk` 3D daemon offering two modes with live `340ms` 3D morphing (`V` key or bottom `ARCADE · CASCADE` pill), zero clipboard pollution, and automatic Observatory / Conservatory theme sync:
+  - **Arcade** (`Alt + Tab` / `Super + [`): Horizontal orbital arc with flat centered focus card and gentle `±12°–18°` flanking cards.
+  - **Cascade** (`Super + Tab` / `Super + ]`): Uniform `+15°` diagonal Z-depth rail receding from front-left to back-right-up.
+  - **VM-Safe Sticky Controls**: `Super + [` (Arcade), `Super + ]` (Cascade), and `lyraster switcher [arcade|cascade]` open sticky mode without relying on modifier key-up events (immune to Parallels/UTM/QEMU host key capture); navigate with `Tab` / `Shift+Tab` / Arrows / `H` / `L` / scroll wheel, press `V` to morph modes, `Enter` or click to focus, `Esc` to cancel.
+
+---
+
 ## Keyboard Shortcuts
 
 All default bindings are defined in `/usr/share/lyraster/niri/base.kdl` (`Super` maps to `Command ⌘` on Mac/Parallels or `Win` on PC keyboards).
@@ -181,6 +195,9 @@ All default bindings are defined in `/usr/share/lyraster/niri/base.kdl` (`Super`
 |---|---|
 | `Super + Return` | Open **Kitty** terminal (`zsh`) |
 | `Super + Space` / `Super + D` | Toggle **Noctalia Launcher** |
+| `Alt + Tab` / `Alt + Shift + Tab` | 3D Window Switcher — **Arcade** (hold-release) |
+| `Super + Tab` / `Super + Shift + Tab` | 3D Window Switcher — **Cascade** (hold-release) |
+| `Super + [` / `Super + ]` | 3D Window Switcher — **Arcade** / **Cascade** (VM-safe sticky toggle; press `V` inside to morph) |
 | `Super + /` | Toggle **Noctalia Control Center** |
 | `Super + Shift + /` | Show Niri hotkeys overlay |
 | `Super + ,` | Toggle **Noctalia Settings** |

@@ -17,6 +17,12 @@ systemctl enable lyraster-os-release-sync.service
 systemctl enable lyraster-firstboot-autologin.service
 systemctl set-default graphical.target
 
+# Enable lyraster-switcher user daemon globally (both /usr/lib for OTA-immutable
+# deployments and /etc via systemctl --global enable)
+mkdir -p /usr/lib/systemd/user/graphical-session.target.wants
+ln -sf ../lyraster-switcher.service /usr/lib/systemd/user/graphical-session.target.wants/lyraster-switcher.service
+systemctl --global enable lyraster-switcher.service
+
 # Default new-user login shell to zsh
 if [ -f /etc/default/useradd ]; then
     if grep -q '^SHELL=' /etc/default/useradd; then

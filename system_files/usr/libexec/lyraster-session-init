@@ -241,6 +241,12 @@ else
       noctalia >"${RUNTIME_DIR}/lyraster-noctalia.log" 2>&1 &
     fi
   fi
+
+  if command -v lyraster-switcher >/dev/null 2>&1; then
+    if ! pgrep -u "$CURRENT_UID" -f "lyraster-switcher daemon" >/dev/null 2>&1; then
+      lyraster-switcher daemon >"${RUNTIME_DIR}/lyraster-switcher.log" 2>&1 &
+    fi
+  fi
 fi
 
 # If saved theme differs from Noctalia default (e.g. switched offline/TTY), reconcile once IPC is ready

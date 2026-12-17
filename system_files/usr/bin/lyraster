@@ -17,6 +17,7 @@ Usage: lyraster <command> [args]
 Commands:
   info                                   Show LyrasterOS identity, theme, and bootc status
   about [--text]                         Open About LyrasterOS window (or print text summary on TTY)
+  switcher [arcade|cascade]              Toggle 3D window switcher (Arcade or Cascade)
   apps                                   Open Lyraster Curated (GTK4 one-click app installer)
   install [list|<id>]                    List or install a curated app (run "list" for all curated apps)
   remove <id>                            Uninstall a curated app
@@ -649,6 +650,34 @@ cmd_about() {
   fi
 }
 
+cmd_switcher() {
+  local mode="${1:-arcade}"
+  case "$mode" in
+    arcade|cascade) ;;
+    -h|--help)
+      usage
+      return 0
+      ;;
+    *)
+      printf 'lyraster switcher: expected "arcade" or "cascade" (got "%s")\n' "$mode" >&2
+      return 1
+      ;;
+  esac
+
+  local switcher_bin=""
+  if [ -x /usr/bin/lyraster-switcher ]; then
+    switcher_bin="/usr/bin/lyraster-switcher"
+  elif command -v lyraster-switcher >/dev/null 2>&1; then
+    switcher_bin="$(command -v lyraster-switcher)"
+  elif [ -x "$(dirname "$0")/lyraster-switcher" ]; then
+    switcher_bin="$(dirname "$0")/lyraster-switcher"
+  else
+    printf 'lyraster switcher: lyraster-switcher not found.\n' >&2
+    return 1
+  fi
+  exec "$switcher_bin" toggle --mode "$mode"
+}
+
 cmd_apps() {
   if ! command -v lyraster-curated >/dev/null 2>&1; then
     printf 'lyraster apps: lyraster-curated not found.\n' >&2
@@ -736,6 +765,9 @@ main() {
       ;;
     about)
       cmd_about "$@"
+      ;;
+    switcher)
+      cmd_switcher "$@"
       ;;
     apps)
       cmd_apps "$@"

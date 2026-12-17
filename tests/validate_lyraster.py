@@ -285,9 +285,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/usr/lib/systemd/user/lyraster-fcitx5.service",
         "system_files/usr/lib/systemd/user/lyraster-polkit-agent.service",
         "system_files/usr/lib/systemd/user/lyraster-cliphist.service",
+        "system_files/usr/lib/systemd/user/lyraster-switcher.service",
         "system_files/usr/bin/lyraster",
         "system_files/usr/bin/lyraster-curated",
         "system_files/usr/bin/lyraster-about",
+        "system_files/usr/bin/lyraster-switcher",
         "system_files/usr/share/lyraster/curated-apps.json",
         "system_files/usr/share/lyraster/flathub.flatpakrepo",
         "system_files/usr/share/applications/com.lyraster.Curated.desktop",
@@ -412,6 +414,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "20-lyraster-gpu",
             "NVreg_DynamicPowerManagement",
             "render-drm-device",
+            "Arcade",
+            "Cascade",
+            "lyraster-switcher",
+            "lyraster switcher",
+            "0.16, 1.0, 0.3, 1.0",
         ):
             assert needle in arpeggio_doc, f"docs/arpeggio.md missing expected documentation term: {needle!r}"
 
@@ -486,7 +493,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
 
     v.check("shell", "python_syntax_and_exec:build_files/generate-wallpapers.py", check_wallpaper_generator_script)
 
-    for py_rel in ("system_files/usr/bin/lyraster-curated", "system_files/usr/bin/lyraster-about"):
+    for py_rel in (
+        "system_files/usr/bin/lyraster-curated",
+        "system_files/usr/bin/lyraster-about",
+        "system_files/usr/bin/lyraster-switcher",
+    ):
         def make_py_exec_check(script_rel: str) -> Callable[[], str]:
             def _check() -> str:
                 path = v.p(script_rel)
@@ -609,15 +620,31 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "Noctalia bar.default must be enabled at top"
         )
         assert cfg.get("dock", {}).get("enabled") is False, "Noctalia [dock] enabled MUST be false"
-        assert cfg.get("backdrop", {}).get("enabled") is True, "Noctalia [backdrop] enabled MUST be true"
+        anim = cfg.get("shell", {}).get("animation", {})
+        assert anim.get("enabled") is True and float(anim.get("speed", 0)) == 1.0, (
+            f"Noctalia [shell.animation] must set enabled=true, speed=1.0, got {anim!r}"
+        )
+        backdrop = cfg.get("backdrop", {})
+        assert backdrop.get("enabled") is True and abs(float(backdrop.get("blur_intensity", 0)) - 0.78) < 1e-6, (
+            f"Noctalia [backdrop] must set enabled=true, blur_intensity=0.78, got {backdrop!r}"
+        )
 
         wp = cfg.get("wallpaper", {})
         assert wp.get("directory") == "/usr/share/lyraster/wallpapers", "Noctalia wallpaper.directory mismatch"
         assert wp.get("directory_dark") == "/usr/share/lyraster/wallpapers/dark", "Noctalia wallpaper.directory_dark mismatch"
         assert wp.get("directory_light") == "/usr/share/lyraster/wallpapers/light", "Noctalia wallpaper.directory_light mismatch"
+        assert wp.get("transition") == ["fade"] and float(wp.get("transition_duration", 0)) == 550.0, (
+            f"Noctalia [wallpaper] must use fade transition (550.0ms), got {wp!r}"
+        )
         assert wp.get("default", {}).get("path") == "/usr/share/lyraster/wallpapers/observatory.png", (
             "Noctalia wallpaper.default.path must be /usr/share/lyraster/wallpapers/observatory.png"
         )
+        lockscreen = cfg.get("lockscreen", {})
+        assert (
+            lockscreen.get("transition") == ["fade"]
+            and float(lockscreen.get("transition_duration", 0)) == 550.0
+            and abs(float(lockscreen.get("blur_intensity", 0)) - 0.72) < 1e-6
+        ), f"Noctalia [lockscreen] must configure fade (550.0ms) & blur_intensity=0.72, got {lockscreen!r}"
         hook_cmd = cfg.get("hooks", {}).get("theme_mode_changed", "")
         assert "/usr/bin/lyraster theme-sync" in hook_cmd, (
             f"Noctalia hooks.theme_mode_changed must invoke /usr/bin/lyraster theme-sync, got {hook_cmd!r}"
@@ -984,6 +1011,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         for exec_bin in (
             "/usr/bin/lyraster-about",
             "/usr/bin/lyraster-curated",
+            "/usr/bin/lyraster-switcher",
             "/usr/libexec/lyraster-os-release-sync",
             "/usr/libexec/lyraster-niri-session",
         ):
@@ -1009,7 +1037,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "nwg-displays", "pavucontrol", "blueman", "nm-connection-editor",
             "fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-gtk3", "fcitx5-gtk4", "fcitx5-qt6",
             "firefox", "nautilus", "gvfs", "file-roller", "loupe",
-            "gnome-text-editor", "gnome-calculator", "gtk4", "libadwaita", "python3-gobject",
+            "gnome-text-editor", "gnome-calculator", "gtk4", "gtk4-layer-shell", "libadwaita", "python3-gobject",
             "kitty", "zsh", "fish", "yazi", "neovim", "fastfetch", "btop", "git", "ripgrep", "fd-find",
             "distrobox", "flatpak", "plymouth-plugin-script", "pipewire-utils", "xorriso", "cpio",
             "firewalld", "zram-generator-defaults", "xdg-user-dirs", "procps-ng", "file",
@@ -1100,10 +1128,40 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             and "--text" in about_py
             and "All Rights Reserved" in about_py
             and "保留所有权利" in about_py
-        ), "lyraster-about must use Adw, carry GPL-3.0-or-later, support --text, and show layered bilingual license"
+            and "Lyraster官网" in about_py
+            and "Lyraster Official Site" in about_py
+            and "go-next-symbolic" in about_py
+            and "external-link-symbolic" not in about_py
+        ), "lyraster-about must use Adw, GPL-3.0-or-later, --text, layered license, Lyraster官网/Official Site, and go-next-symbolic"
         assert not v.p("system_files/usr/share/applications/com.lyraster.About.desktop").exists(), (
             "com.lyraster.About.desktop must NOT exist (About is accessed inside Lyraster Curated and via CLI)"
         )
+
+        switcher_py = v.read_text("system_files/usr/bin/lyraster-switcher")
+        for needle in (
+            "SPDX-License-Identifier: GPL-3.0-or-later",
+            "libgtk4-layer-shell.so.0",
+            "RTLD_GLOBAL",
+            "Gtk4LayerShell",
+            "Gsk.Transform",
+            "compute_arcade_pose",
+            "compute_cascade_pose",
+            "--self-test",
+            '"lyraster-switcher"',
+        ):
+            assert needle in switcher_py, f"lyraster-switcher missing expected contract {needle!r}"
+        switcher_code = "\n".join(
+            line for line in switcher_py.splitlines() if not line.lstrip().startswith("#")
+        )
+        assert "screenshot-window" not in switcher_code and "wl-copy" not in switcher_code, (
+            "lyraster-switcher must NOT call niri screenshot-window or pollute user clipboard"
+        )
+        switcher_svc = v.read_text("system_files/usr/lib/systemd/user/lyraster-switcher.service")
+        assert (
+            "ExecStart=/usr/bin/lyraster-switcher daemon" in switcher_svc
+            and "LD_PRELOAD=/usr/lib64/libgtk4-layer-shell.so.0" in switcher_svc
+            and "WantedBy=graphical-session.target" in switcher_svc
+        ), "lyraster-switcher.service missing ExecStart, LD_PRELOAD, or WantedBy=graphical-session.target"
 
         # Verify hicolor icons & app-icon.png dimensions
         for icon_rel, expected_dim in (
@@ -1134,6 +1192,10 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "firewalld.service" in p3 and "lyraster-os-release-sync.service" in p3 and "switcheroo-control.service" in p3, (
             "03-system-setup.sh must enable firewalld.service, switcheroo-control.service, and lyraster-os-release-sync.service"
         )
+        assert (
+            "graphical-session.target.wants/lyraster-switcher.service" in p3
+            and "systemctl --global enable lyraster-switcher.service" in p3
+        ), "03-system-setup.sh must enable lyraster-switcher.service globally and in /usr/lib/systemd/user/graphical-session.target.wants"
         assert "SHELL=/usr/bin/zsh" in p3, "03-system-setup.sh must set SHELL=/usr/bin/zsh in /etc/default/useradd"
         assert "graphical.target" in p3, "03-system-setup.sh must set default graphical.target"
         assert "gtk-update-icon-cache" in p3 or "gtk4-update-icon-cache" in p3, (
@@ -1468,16 +1530,49 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             )
 
         assert re.search(
-            r'window-rule\s*\{[^}]*match\s+app-id="\^kitty\$"[^}]*draw-border-with-background\s+false',
+            r'window-rule\s*\{[^}]*match\s+app-id="\^kitty\$"[^}]*draw-border-with-background\s+false[^}]*background-effect\s*\{[^}]*blur\s+true[^}]*xray\s+true',
             base,
             re.DOTALL,
-        ), "niri/base.kdl must set draw-border-with-background false for ^kitty$ so foreground transparency works"
+        ), "niri/base.kdl must set draw-border-with-background false and background-effect { blur true; xray true; } for ^kitty$"
         assert 'background-color "transparent"' in base, (
             'niri/base.kdl must set background-color "transparent"'
         )
         assert 'match namespace="^noctalia-backdrop"' in base and "place-within-backdrop true" in base, (
             "niri/base.kdl must define layer-rule matching ^noctalia-backdrop with place-within-backdrop true"
         )
+        assert re.search(
+            r'layer-rule\s*\{[^}]*match\s+namespace="\^lyraster-switcher\$"[^}]*background-effect\s*\{[^}]*blur\s+true[^}]*xray\s+false',
+            base,
+            re.DOTALL,
+        ), "niri/base.kdl must define layer-rule for ^lyraster-switcher$ with background-effect { blur true; xray false; }"
+        assert re.search(r'blur\s*\{[^}]*passes\s+3[^}]*offset\s+3\.0', base, re.DOTALL), (
+            "niri/base.kdl must configure global Niri 26.04 blur block"
+        )
+        assert "slowdown 1.0" in base, "niri/base.kdl must set animations slowdown 1.0"
+        for spring_name in (
+            "horizontal-view-movement",
+            "workspace-switch",
+            "window-movement",
+            "window-resize",
+            "overview-open-close",
+        ):
+            assert re.search(
+                rf"{spring_name}\s*\{{[^}}]*damping-ratio=1\.0",
+                base,
+                re.DOTALL,
+            ), f"niri/base.kdl {spring_name} must use critically damped damping-ratio=1.0 (zero bounce)"
+        assert 'curve "cubic-bezier" 0.16 1.0 0.3 1.0' in base and "open_color" in base and "close_color" in base, (
+            "niri/base.kdl must configure cubic-bezier(0.16, 1.0, 0.3, 1.0) window-open/close shaders"
+        )
+        for switcher_bind in (
+            'Alt+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "next" "--hold" "alt"; }',
+            'Alt+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "prev" "--hold" "alt"; }',
+            'Mod+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "next" "--hold" "super"; }',
+            'Mod+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "prev" "--hold" "super"; }',
+            'Mod+BracketLeft repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "arcade"; }',
+            'Mod+BracketRight repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "cascade"; }',
+        ):
+            assert switcher_bind in base, f"niri/base.kdl missing switcher bind: {switcher_bind}"
         for noctalia_bind in (
             '"noctalia" "msg" "panel-toggle" "launcher"',
             '"noctalia" "msg" "panel-toggle" "control-center"',
@@ -1487,12 +1582,18 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         ):
             assert noctalia_bind in base, f"niri/base.kdl missing Noctalia IPC bind {noctalia_bind}"
 
-        for name, theme_kdl in (("observatory.kdl", obs), ("conservatory.kdl", con)):
+        for name, theme_kdl, expected_shadow in (
+            ("observatory.kdl", obs, "#00000066"),
+            ("conservatory.kdl", con, "#2619441f"),
+        ):
             theme_no_comments = strip_jsonc_comments(theme_kdl)
             assert "background-color" not in theme_no_comments, (
                 f"{name} must NOT set background-color"
             )
             assert "focus-ring" in theme_no_comments, f"{name} must theme focus-ring"
+            assert "shadow" in theme_no_comments and expected_shadow in theme_no_comments.lower(), (
+                f"{name} must configure restrained dual-theme shadow ({expected_shadow})"
+            )
             assert "Noctalia" in theme_kdl, f"{name} comment should reference Noctalia wallpaper layer"
 
         assert "/usr/share/lyraster/niri/base.kdl" in skel, "skel niri config.kdl must include base.kdl"
@@ -1505,9 +1606,12 @@ def run_all_checks(root: Path) -> list[CheckResult]:
 
     def check_lyraster_cli() -> str:
         cli = v.read_text("system_files/usr/bin/lyraster")
-        for subcmd in ("info", "about", "apps", "install", "remove", "theme", "theme-sync", "update", "nvidia", "autologin", "audio", "dev-shell"):
+        for subcmd in ("info", "about", "switcher", "apps", "install", "remove", "theme", "theme-sync", "update", "nvidia", "autologin", "audio", "dev-shell"):
             assert subcmd in cli, f"lyraster CLI missing subcommand {subcmd!r}"
         assert "/usr/bin/lyraster-about" in cli, "lyraster about must invoke /usr/bin/lyraster-about"
+        assert "/usr/bin/lyraster-switcher" in cli and 'toggle --mode "$mode"' in cli, (
+            "lyraster switcher must delegate to /usr/bin/lyraster-switcher toggle --mode"
+        )
         assert "/usr/libexec/lyraster-niri-session" in cli, (
             "lyraster autologin must configure greetd with /usr/libexec/lyraster-niri-session"
         )
@@ -1534,7 +1638,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "/etc/xdg/noctalia" in cli and "config.toml" in cli, (
             "lyraster dev-shell must copy /etc/xdg/noctalia/config.toml"
         )
-        return "lyraster CLI implements all 12 subcommands (incl. nvidia/about/apps/install), Noctalia IPC, and locale-safe autologin"
+        return "lyraster CLI implements all 13 subcommands (incl. switcher/nvidia/about/apps), Noctalia IPC, and locale-safe autologin"
 
     v.check("contracts", "lyraster_cli", check_lyraster_cli)
 

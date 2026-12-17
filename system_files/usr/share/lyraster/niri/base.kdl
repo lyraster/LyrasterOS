@@ -56,13 +56,82 @@ layout {
     }
 }
 
+blur {
+    passes 3
+    offset 3.0
+    noise 0.018
+    saturation 1.15
+}
+
 animations {
-    slowdown 0.85
+    slowdown 1.0
+
+    horizontal-view-movement {
+        spring damping-ratio=1.0 stiffness=760 epsilon=0.0001
+    }
+
+    workspace-switch {
+        spring damping-ratio=1.0 stiffness=860 epsilon=0.0001
+    }
+
+    window-movement {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+
+    window-resize {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+
+    overview-open-close {
+        spring damping-ratio=1.0 stiffness=700 epsilon=0.0001
+    }
+
+    window-open {
+        duration-ms 240
+        curve "cubic-bezier" 0.16 1.0 0.3 1.0
+
+        custom-shader r"
+            vec4 open_color(vec3 coords_geo, vec3 size_geo) {
+                float p = niri_clamped_progress;
+                float scale = mix(0.97, 1.0, p);
+                float lift_px = mix(10.0, 0.0, p);
+                vec2 offset_geo = vec2(0.0, -lift_px / max(size_geo.y, 1.0));
+                vec2 c = (coords_geo.xy - vec2(0.5) + offset_geo) / scale + vec2(0.5);
+                vec3 coords_tex = niri_geo_to_tex * vec3(c, 1.0);
+                vec4 color = texture2D(niri_tex, coords_tex.st);
+                return color * p;
+            }
+        "
+    }
+
+    window-close {
+        duration-ms 180
+        curve "cubic-bezier" 0.16 1.0 0.3 1.0
+
+        custom-shader r"
+            vec4 close_color(vec3 coords_geo, vec3 size_geo) {
+                float p = niri_clamped_progress;
+                float scale = mix(1.0, 0.975, p);
+                vec2 c = (coords_geo.xy - vec2(0.5)) / scale + vec2(0.5);
+                vec3 coords_tex = niri_geo_to_tex * vec3(c, 1.0);
+                vec4 color = texture2D(niri_tex, coords_tex.st);
+                return color * (1.0 - p);
+            }
+        "
+    }
 }
 
 layer-rule {
     match namespace="^noctalia-backdrop"
     place-within-backdrop true
+}
+
+layer-rule {
+    match namespace="^lyraster-switcher$"
+    background-effect {
+        blur true
+        xray false
+    }
 }
 
 window-rule {
@@ -73,6 +142,10 @@ window-rule {
 window-rule {
     match app-id="^kitty$"
     draw-border-with-background false
+    background-effect {
+        blur true
+        xray true
+    }
 }
 
 binds {
@@ -91,6 +164,14 @@ binds {
     Mod+Shift+Q { close-window; }
     Mod+C { close-window; }
     Alt+F4 { close-window; }
+
+    // 3D Window Switcher (Arcade & Cascade — hold-cycle + VM-safe sticky toggle)
+    Alt+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "next" "--hold" "alt"; }
+    Alt+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "prev" "--hold" "alt"; }
+    Mod+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "next" "--hold" "super"; }
+    Mod+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "prev" "--hold" "super"; }
+    Mod+BracketLeft repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "arcade"; }
+    Mod+BracketRight repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "cascade"; }
 
     // Focus navigation (Vim + Arrows)
     Mod+H { focus-column-left; }

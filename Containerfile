@@ -10,6 +10,7 @@ COPY system_files/ /
 RUN chmod +x /usr/bin/lyraster \
     /usr/bin/lyraster-curated \
     /usr/bin/lyraster-about \
+    /usr/bin/lyraster-switcher \
     /usr/libexec/lyraster-os-release-sync \
     /usr/libexec/lyraster-firstboot-autologin \
     /usr/libexec/lyraster-session-init \
