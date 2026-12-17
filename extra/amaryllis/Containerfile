@@ -22,7 +22,8 @@ ENV LANG=C.UTF-8 \
     TERM=xterm-256color \
     COLORTERM=truecolor \
     EDITOR=nvim \
-    VISUAL=nvim
+    VISUAL=nvim \
+    ENV=/etc/ashrc
 
 USER root
 CMD ["/bin/zsh", "-l"]

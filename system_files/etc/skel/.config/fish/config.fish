@@ -19,12 +19,16 @@ end
 
 function fish_prompt
     set -l last_status $status
+    set -l host (prompt_hostname)
+    if set -q CONTAINER_ID; and test -n "$CONTAINER_ID"
+        set host "$CONTAINER_ID"
+    end
     set_color magenta
     echo -n "◆ "
     set_color normal
     echo -n "$USER"
     set_color brblack
-    echo -n "@"(prompt_hostname)" · "
+    echo -n "@$host · "
     set_color yellow
     echo -n (prompt_pwd)
     if test $last_status -ne 0

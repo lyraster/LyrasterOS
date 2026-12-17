@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Offload OpenGL, Vulkan, and VA-API workloads onto the NVIDIA dGPU.
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+    echo "Usage: prime-run <command> [args...]" >&2
+    exit 2
+fi
+
+exec env \
+    __NV_PRIME_RENDER_OFFLOAD=1 \
+    __NV_PRIME_RENDER_OFFLOAD_PROVIDER=NVIDIA-G0 \
+    __GLX_VENDOR_LIBRARY_NAME=nvidia \
+    __VK_LAYER_NV_optimus=NVIDIA_only \
+    LIBVA_DRIVER_NAME=nvidia \
+    NVD_BACKEND=direct \
+    "$@"

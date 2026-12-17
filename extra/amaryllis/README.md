@@ -50,10 +50,13 @@ distrobox enter amaryllis
 # Ephemeral interactive shell
 container run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
 
-# Persistent Linux machine
+# Persistent Linux machine (host-mirrored user defaults to /bin/zsh + Observatory dotfiles)
 container machine create ghcr.io/lyraster/lyrasteros:amaryllis --name amaryllis
+container machine run -n amaryllis
 container machine run -n amaryllis -- lyraster info
 ```
+
+> **Upgrading an existing `container machine`**: Machines created with an earlier image keep their existing `/etc/passwd` shell entry; run `sudo usermod -s /bin/zsh "$USER"` once inside the machine (or recreate it) to switch from `/bin/sh` to `/bin/zsh`.
 
 ---
 

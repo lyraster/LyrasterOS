@@ -41,8 +41,15 @@ dnf5 -y install \
     akmod-nvidia \
     xorg-x11-drv-nvidia \
     xorg-x11-drv-nvidia-cuda-libs \
+    xorg-x11-drv-nvidia-power \
     egl-wayland \
     libva-nvidia-driver
+
+# Enable Wayland suspend/resume VRAM preservation & dynamic power management services
+systemctl enable nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service
+if [ -f /usr/lib/systemd/system/nvidia-powerd.service ]; then
+    systemctl enable nvidia-powerd.service
+fi
 
 dump_akmods_logs() {
     for logf in /var/cache/akmods/akmods.log /var/cache/akmods/nvidia/*.log; do

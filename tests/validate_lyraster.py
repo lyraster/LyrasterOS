@@ -247,9 +247,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         ".github/workflows/build-image.yml",
         ".github/workflows/build-nvidia.yml",
         ".github/workflows/build-disk-images.yml",
+        "system_files_nvidia/usr/bin/prime-run",
         "system_files_nvidia/usr/lib/bootc/kargs.d/20-nvidia.toml",
         "system_files_nvidia/usr/lib/modprobe.d/lyraster-nvidia.conf",
         "system_files_nvidia/usr/lib/environment.d/20-lyraster-nvidia.conf",
+        "system_files_nvidia/usr/lib/systemd/user-environment-generators/20-lyraster-gpu",
         # System files & branding
         "system_files/usr/lib/os-release",
         "system_files/usr/lib/tmpfiles.d/lyraster.conf",
@@ -311,6 +313,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/etc/skel/.config/fcitx5/profile",
         "system_files/etc/skel/.config/fcitx5/conf/pinyin.conf",
         "system_files/etc/skel/.config/kitty/kitty.conf",
+        "system_files/etc/skel/.bashrc",
         "system_files/etc/skel/.zshrc",
         "system_files/etc/skel/.config/fish/config.fish",
         "system_files/etc/skel/.config/fastfetch/config.jsonc",
@@ -404,6 +407,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "Steam",
             "nvidia-open",
             ":arpeggio-nvidia",
+            "switcheroo-control",
+            "prime-run",
+            "20-lyraster-gpu",
+            "NVreg_DynamicPowerManagement",
+            "render-drm-device",
         ):
             assert needle in arpeggio_doc, f"docs/arpeggio.md missing expected documentation term: {needle!r}"
 
@@ -436,6 +444,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "build_files/03-system-setup.sh",
         "build_files/05-clash-verge.sh",
         "build_files/06-nvidia-open.sh",
+        "system_files_nvidia/usr/bin/prime-run",
+        "system_files_nvidia/usr/lib/systemd/user-environment-generators/20-lyraster-gpu",
         "scripts/build-local-arm64.sh",
         "scripts/rebrand-iso.sh",
         "system_files/usr/bin/lyraster",
@@ -495,16 +505,22 @@ def run_all_checks(root: Path) -> list[CheckResult]:
 
         v.check("shell", f"python_syntax_and_exec:{py_rel}", make_py_exec_check(py_rel))
 
-    def check_root_prompt_profile_syntax() -> str:
-        rel = "system_files/etc/profile.d/lyraster-root-prompt.sh"
-        path = v.p(rel)
-        assert path.is_file(), f"Missing file: {rel}"
-        for sh_bin in ("sh", "bash"):
-            proc = subprocess.run([sh_bin, "-n", str(path)], capture_output=True, text=True, check=False)
-            assert proc.returncode == 0, f"{sh_bin} -n failed for {rel}: {proc.stderr.strip()}"
-        return "lyraster-root-prompt.sh passes sh -n and bash -n"
+    for prof_rel in (
+        "system_files/etc/profile.d/lyraster-root-prompt.sh",
+        "system_files/etc/skel/.bashrc",
+    ):
+        def make_profile_check(script_rel: str) -> Callable[[], str]:
+            def _check() -> str:
+                path = v.p(script_rel)
+                assert path.is_file(), f"Missing file: {script_rel}"
+                for sh_bin in ("sh", "bash"):
+                    proc = subprocess.run([sh_bin, "-n", str(path)], capture_output=True, text=True, check=False)
+                    assert proc.returncode == 0, f"{sh_bin} -n failed for {script_rel}: {proc.stderr.strip()}"
+                return f"{script_rel} passes sh -n and bash -n"
 
-    v.check("shell", "profile_syntax:system_files/etc/profile.d/lyraster-root-prompt.sh", check_root_prompt_profile_syntax)
+            return _check
+
+        v.check("shell", f"profile_syntax:{prof_rel}", make_profile_check(prof_rel))
 
     # ------------------------------------------------------------------
     # 3. Structured File Parsing (JSON, JSONC, TOML, YAML, INI)
@@ -895,7 +911,11 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "bootc container lint",
             "nvidia*.ko*",
             "/usr/share/lyraster/gpu-variant",
+            "xorg-x11-drv-nvidia-power",
             "libva-nvidia-driver",
+            "/usr/bin/prime-run",
+            "/usr/lib/systemd/user-environment-generators/20-lyraster-gpu",
+            "nvidia-suspend.service",
             ":${codename_lower}",
             ":nvidia",
         ):
@@ -993,6 +1013,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "kitty", "zsh", "fish", "yazi", "neovim", "fastfetch", "btop", "git", "ripgrep", "fd-find",
             "distrobox", "flatpak", "plymouth-plugin-script", "pipewire-utils", "xorriso", "cpio",
             "firewalld", "zram-generator-defaults", "xdg-user-dirs", "procps-ng", "file",
+            "switcheroo-control",
             "glibc-langpack-en", "glibc-langpack-zh", "glibc-langpack-ja", "glibc-langpack-ko",
             "google-noto-sans-bengali-vf-fonts", "google-noto-sans-devanagari-vf-fonts",
             # Multi-arch hardware video codecs (RPM Fusion Free + Fedora)
@@ -1110,8 +1131,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "flatpak remote-add" not in p3, (
             "03-system-setup.sh must NOT run flatpak remote-add (violates bootc lint /var hygiene)"
         )
-        assert "firewalld.service" in p3 and "lyraster-os-release-sync.service" in p3, (
-            "03-system-setup.sh must enable firewalld.service and lyraster-os-release-sync.service"
+        assert "firewalld.service" in p3 and "lyraster-os-release-sync.service" in p3 and "switcheroo-control.service" in p3, (
+            "03-system-setup.sh must enable firewalld.service, switcheroo-control.service, and lyraster-os-release-sync.service"
         )
         assert "SHELL=/usr/bin/zsh" in p3, "03-system-setup.sh must set SHELL=/usr/bin/zsh in /etc/default/useradd"
         assert "graphical.target" in p3, "03-system-setup.sh must set default graphical.target"
@@ -1165,6 +1186,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "FROM ${BASE_IMAGE}",
             'org.opencontainers.image.licenses="GPL-3.0-or-later"',
             "COPY system_files_nvidia/ /",
+            "/usr/bin/prime-run",
+            "/usr/lib/systemd/user-environment-generators/20-lyraster-gpu",
             "build_files/06-nvidia-open.sh",
             "bootc container lint",
         ):
@@ -1181,13 +1204,45 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             assert karg in kargs_list, f"20-nvidia.toml missing kernel argument {karg!r}"
 
         modprobe_nv = v.read_text("system_files_nvidia/usr/lib/modprobe.d/lyraster-nvidia.conf")
-        for needle in ("blacklist nouveau", "options nouveau modeset=0", "options nvidia-drm modeset=1 fbdev=1"):
+        for needle in (
+            "blacklist nouveau",
+            "options nouveau modeset=0",
+            "options nvidia-drm modeset=1 fbdev=1",
+            "NVreg_PreserveVideoMemoryAllocations=1",
+            "NVreg_TemporaryFilePath=/var/tmp",
+            "NVreg_DynamicPowerManagement=0x02",
+        ):
             assert needle in modprobe_nv, f"lyraster-nvidia.conf missing {needle!r}"
 
         env_nv = v.read_text("system_files_nvidia/usr/lib/environment.d/20-lyraster-nvidia.conf")
-        assert "LIBVA_DRIVER_NAME=nvidia" in env_nv and "NVD_BACKEND=direct" in env_nv, (
-            "20-lyraster-nvidia.conf must set LIBVA_DRIVER_NAME=nvidia and NVD_BACKEND=direct"
+        assert "NVD_BACKEND=direct" in env_nv, "20-lyraster-nvidia.conf must set NVD_BACKEND=direct"
+        non_comment_env = "\n".join(
+            line for line in env_nv.splitlines() if not line.lstrip().startswith("#")
         )
+        assert "LIBVA_DRIVER_NAME=" not in non_comment_env, (
+            "20-lyraster-nvidia.conf must NOT statically set LIBVA_DRIVER_NAME= (breaks hybrid Optimus VA-API)"
+        )
+
+        gpu_gen = v.read_text("system_files_nvidia/usr/lib/systemd/user-environment-generators/20-lyraster-gpu")
+        for needle in (
+            "SPDX-License-Identifier: GPL-3.0-or-later",
+            "LYRASTER_DRM_SYSFS_DIR",
+            "0x10de",
+            "LIBVA_DRIVER_NAME=nvidia",
+        ):
+            assert needle in gpu_gen, f"20-lyraster-gpu missing {needle!r}"
+
+        prime_run = v.read_text("system_files_nvidia/usr/bin/prime-run")
+        for needle in (
+            "SPDX-License-Identifier: GPL-3.0-or-later",
+            "__NV_PRIME_RENDER_OFFLOAD=1",
+            "__NV_PRIME_RENDER_OFFLOAD_PROVIDER=NVIDIA-G0",
+            "__GLX_VENDOR_LIBRARY_NAME=nvidia",
+            "__VK_LAYER_NV_optimus=NVIDIA_only",
+            "LIBVA_DRIVER_NAME=nvidia",
+            "NVD_BACKEND=direct",
+        ):
+            assert needle in prime_run, f"prime-run missing {needle!r}"
 
         p6 = v.read_text("build_files/06-nvidia-open.sh")
         for needle in (
@@ -1198,8 +1253,13 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "akmod-nvidia",
             "xorg-x11-drv-nvidia",
             "xorg-x11-drv-nvidia-cuda-libs",
+            "xorg-x11-drv-nvidia-power",
             "egl-wayland",
             "libva-nvidia-driver",
+            "nvidia-suspend.service",
+            "nvidia-resume.service",
+            "nvidia-hibernate.service",
+            "nvidia-powerd.service",
             "akmods --force --kernels",
             "nvidia*.ko*",
             "depmod -a",
@@ -1207,7 +1267,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "/usr/share/lyraster/gpu-variant",
         ):
             assert needle in p6, f"06-nvidia-open.sh missing expected NVIDIA Open contract {needle!r}"
-        return "Containerfile.nvidia, 06-nvidia-open.sh, kargs.d/20-nvidia.toml, modprobe.d, and environment.d verified"
+        return "Containerfile.nvidia, 06-nvidia-open.sh, hybrid VA-API generator, prime-run, RTD3/suspend, kargs.d, and env verified"
 
     v.check("contracts", "nvidia_open_variant", check_nvidia_open_variant)
 
@@ -1574,9 +1634,12 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         )
 
         root_prompt = v.read_text("system_files/etc/profile.d/lyraster-root-prompt.sh")
-        assert "BASH_VERSION" in root_prompt and "229;122;138" in root_prompt and "\\u@\\h" in root_prompt, (
-            "lyraster-root-prompt.sh must set rose-red (229;122;138) interactive root Bash prompt with \\u@\\h"
-        )
+        assert (
+            "BASH_VERSION" in root_prompt
+            and "229;122;138" in root_prompt
+            and "\\u@\\h" in root_prompt
+            and "CONTAINER_ID" in root_prompt
+        ), "lyraster-root-prompt.sh must set rose-red (229;122;138) interactive root Bash prompt with \\u@\\h and CONTAINER_ID awareness"
 
         envf = v.read_text("system_files/usr/lib/environment.d/lyraster.conf")
         for var in ("MOZ_ENABLE_WAYLAND=1", "XMODIFIERS=@im=fcitx", "QT_IM_MODULES=wayland;fcitx", "SDL_IM_MODULE=fcitx"):
@@ -1642,15 +1705,22 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             assert fam in fonts, f"/etc/fonts/local.conf missing font family {fam!r}"
 
         zshrc = v.read_text("system_files/etc/skel/.zshrc")
-        assert "@%m" in zshrc and "@lyrasteros" not in zshrc, (
-            ".zshrc must use dynamic hostname @%m and never hardcode @lyrasteros"
+        assert "@%m" in zshrc and "@lyrasteros" not in zshrc and "CONTAINER_ID" in zshrc, (
+            ".zshrc must use dynamic hostname @%m, support Distrobox CONTAINER_ID, and never hardcode @lyrasteros"
         )
         assert 'mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"' in zshrc, (
             ".zshrc must create cache directory before compinit -d"
         )
+        bashrc = v.read_text("system_files/etc/skel/.bashrc")
+        assert (
+            "/etc/bashrc" in bashrc
+            and "CONTAINER_ID" in bashrc
+            and "@\\h" in bashrc
+            and 'if [ "$(id -u)" -ne 0 ]; then' in bashrc
+        ), "etc/skel/.bashrc must source /etc/bashrc, support CONTAINER_ID, and preserve root prompt"
         fishrc = v.read_text("system_files/etc/skel/.config/fish/config.fish")
-        assert "prompt_hostname" in fishrc and "@lyrasteros" not in fishrc, (
-            "config.fish must use dynamic prompt_hostname and never hardcode @lyrasteros"
+        assert "prompt_hostname" in fishrc and "@lyrasteros" not in fishrc and "CONTAINER_ID" in fishrc, (
+            "config.fish must use dynamic prompt_hostname, support Distrobox CONTAINER_ID, and never hardcode @lyrasteros"
         )
         return "Kitty (socket-only + XDG_RUNTIME_DIR), GTK4/3 CSS, fontconfig local.conf, and adaptive skel dotfiles verified"
 

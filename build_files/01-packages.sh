@@ -87,6 +87,7 @@ dnf -y install \
     pipewire-utils \
     brightnessctl \
     power-profiles-daemon \
+    switcheroo-control \
     upower \
     qemu-guest-agent \
     spice-vdagent \

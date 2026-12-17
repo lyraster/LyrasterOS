@@ -27,7 +27,18 @@ apk add --no-cache \
     tar \
     zstd \
     xz \
+    bzip2 \
     unzip \
+    zip \
+    bc \
+    lsof \
+    musl-utils \
+    which \
+    iputils \
+    iproute2 \
+    rsync \
+    tree \
+    libcap \
     coreutils \
     zsh \
     fish \

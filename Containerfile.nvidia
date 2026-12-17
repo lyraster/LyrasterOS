@@ -11,7 +11,9 @@ LABEL org.opencontainers.image.title="LyrasterOS (LYR-01 Arpeggio · NVIDIA)" \
 COPY system_files_nvidia/ /
 COPY build_files/06-nvidia-open.sh /tmp/build_files/06-nvidia-open.sh
 
-RUN chmod +x /tmp/build_files/06-nvidia-open.sh \
+RUN chmod +x /usr/bin/prime-run \
+    /usr/lib/systemd/user-environment-generators/20-lyraster-gpu \
+    /tmp/build_files/06-nvidia-open.sh \
     && /tmp/build_files/06-nvidia-open.sh \
     && rm -rf /tmp/build_files /var/cache/* /var/log/* /var/lib/dnf/* /tmp/* /var/tmp/*
 

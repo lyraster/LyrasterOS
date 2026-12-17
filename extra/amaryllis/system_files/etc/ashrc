@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# LyrasterOS LYR-EX Amaryllis interactive BusyBox ash (/bin/sh) configuration.
+# Loaded via ENV=/etc/ashrc for interactive POSIX sh/ash sessions while keeping /bin/sh strictly POSIX.
+
+case "$-" in
+    *i*) ;;
+    *) return ;;
+esac
+
+# Leave Bash and Zsh to their own rc files
+if [ -n "${BASH_VERSION:-}" ] || [ -n "${ZSH_VERSION:-}" ]; then
+    return 0
+fi
+
+if [ "${TERM:-}" = "xterm" ]; then
+    export TERM="xterm-256color"
+fi
+export COLORTERM="${COLORTERM:-truecolor}"
+export EDITOR="${EDITOR:-nvim}"
+export VISUAL="${VISUAL:-nvim}"
+export PAGER="${PAGER:-less}"
+
+if [ -n "${CONTAINER_ID:-}" ]; then
+    _LYR_ASH_HOST="${CONTAINER_ID}"
+else
+    _LYR_ASH_RAW="$(uname -n)"
+    _LYR_ASH_RAW="${_LYR_ASH_RAW%%.*}"
+    if printf '%s\n' "$_LYR_ASH_RAW" | grep -Eq '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{12,})$'; then
+        _LYR_ASH_HOST='lyrasteros'
+    else
+        _LYR_ASH_HOST='\h'
+    fi
+    unset _LYR_ASH_RAW
+fi
+
+_LYR_ESC="$(printf '\033')"
+if [ "$(id -u)" -eq 0 ]; then
+    PS1="\[${_LYR_ESC}[38;2;229;122;138m\]◆ \[${_LYR_ESC}[1m\]\u\[${_LYR_ESC}[0m\]\[${_LYR_ESC}[38;2;123;113;150m\]@${_LYR_ASH_HOST}\[${_LYR_ESC}[0m\]  \[${_LYR_ESC}[38;2;226;168;107m\]\w\[${_LYR_ESC}[0m\]\n\[${_LYR_ESC}[1;38;2;229;122;138m\]# \[${_LYR_ESC}[0m\]"
+else
+    PS1="\[${_LYR_ESC}[38;2;167;139;250m\]◆ \[${_LYR_ESC}[1;38;2;238;233;246m\]\u\[${_LYR_ESC}[0m\]\[${_LYR_ESC}[38;2;123;113;150m\]@${_LYR_ASH_HOST}\[${_LYR_ESC}[0m\]  \[${_LYR_ESC}[38;2;226;168;107m\]\w\[${_LYR_ESC}[0m\]\n\[${_LYR_ESC}[38;2;167;139;250m\]❯ \[${_LYR_ESC}[0m\]"
+fi
+unset _LYR_ASH_HOST _LYR_ESC
+
+alias ls='ls --color=auto'
+alias ll='ls -lah'
+alias la='ls -A'
+alias grep='grep --color=auto'
+alias vi='nvim'
+alias vim='nvim'
+
+ff() {
+    if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc" ]; then
+        fastfetch "$@"
+    elif [ -f /usr/share/lyraster/fastfetch.jsonc ]; then
+        fastfetch -c /usr/share/lyraster/fastfetch.jsonc "$@"
+    else
+        fastfetch "$@"
+    fi
+}

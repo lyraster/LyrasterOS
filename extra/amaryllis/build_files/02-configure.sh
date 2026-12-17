@@ -3,9 +3,22 @@
 # Configure LyrasterOS LYR-EX Amaryllis container/machine users, sudoers, and dotfiles.
 set -euo pipefail
 
-# Ensure CLI executable and profile.d permissions
+# Ensure CLI executable and shell init permissions
 chmod 0755 /usr/bin/lyraster
 chmod 0644 /etc/profile.d/*.sh 2>/dev/null || true
+chmod 0644 /etc/ashrc 2>/dev/null || true
+
+# Ensure /etc/shells lists all installed shells and shadow useradd defaults to /bin/zsh
+# (Apple `container machine create` invokes useradd to provision the host-mirrored user)
+cat > /etc/shells <<'EOF'
+/bin/sh
+/bin/ash
+/bin/bash
+/bin/zsh
+/usr/bin/fish
+EOF
+chmod 0644 /etc/shells
+useradd -D -s /bin/zsh
 
 # Mirror canonical fastfetch config into /usr/share/lyraster for Distrobox host-$HOME users
 mkdir -p /usr/share/lyraster

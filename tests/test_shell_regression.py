@@ -1071,6 +1071,102 @@ exit 0
                 else:
                     os.environ["LYRASTER_HOMEBREW_PREFIX"] = old_prefix
 
+    def test_nvidia_gpu_generator_and_prime_run(self) -> None:
+        """20-lyraster-gpu emits LIBVA_DRIVER_NAME=nvidia only on pure NVIDIA systems; prime-run sets offload env."""
+        gpu_gen = REPO_ROOT / "system_files_nvidia/usr/lib/systemd/user-environment-generators/20-lyraster-gpu"
+        prime_run = REPO_ROOT / "system_files_nvidia/usr/bin/prime-run"
+
+        def run_gen(cards: dict[str, str | None], connectors: tuple[str, ...] = ()) -> str:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                sysfs = Path(tmpdir) / "drm"
+                sysfs.mkdir()
+                for card_name, vendor in cards.items():
+                    dev_dir = sysfs / card_name / "device"
+                    dev_dir.mkdir(parents=True)
+                    if vendor is not None:
+                        (dev_dir / "vendor").write_text(f"{vendor}\n", encoding="utf-8")
+                for conn in connectors:
+                    (sysfs / conn).mkdir()
+                res = subprocess.run(
+                    ["bash", str(gpu_gen)],
+                    env={"PATH": "/usr/bin:/bin", "LYRASTER_DRM_SYSFS_DIR": str(sysfs)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                return res.stdout
+
+        # Pure NVIDIA (+ connector subdir ignored) -> emits LIBVA_DRIVER_NAME=nvidia
+        self.assertEqual(
+            run_gen({"card0": "0x10de"}, connectors=("card0-DP-1", "card0-HDMI-A-1")),
+            "LIBVA_DRIVER_NAME=nvidia\n",
+        )
+        # Dual NVIDIA (mixed case) -> emits LIBVA_DRIVER_NAME=nvidia
+        self.assertEqual(
+            run_gen({"card0": "0x10de", "card1": "0x10DE"}),
+            "LIBVA_DRIVER_NAME=nvidia\n",
+        )
+        # Intel + NVIDIA Optimus hybrid -> empty
+        self.assertEqual(run_gen({"card0": "0x8086", "card1": "0x10de"}), "")
+        # AMD + NVIDIA hybrid -> empty
+        self.assertEqual(run_gen({"card0": "0x1002", "card1": "0x10de"}), "")
+        # Intel-only -> empty
+        self.assertEqual(run_gen({"card0": "0x8086"}), "")
+        # Empty DRM dir -> empty
+        self.assertEqual(run_gen({}), "")
+
+        # prime-run without args exits 2 with usage
+        res_noarg = subprocess.run(["bash", str(prime_run)], capture_output=True, text=True, check=False)
+        self.assertEqual(res_noarg.returncode, 2)
+        self.assertIn("Usage: prime-run", res_noarg.stderr)
+
+        # prime-run sets all offload env vars and forwards command/args
+        res_run = subprocess.run(
+            [
+                "bash",
+                str(prime_run),
+                sys.executable,
+                "-c",
+                "import os, sys; print(os.environ['__NV_PRIME_RENDER_OFFLOAD'], "
+                "os.environ['__NV_PRIME_RENDER_OFFLOAD_PROVIDER'], "
+                "os.environ['__GLX_VENDOR_LIBRARY_NAME'], "
+                "os.environ['__VK_LAYER_NV_optimus'], "
+                "os.environ['LIBVA_DRIVER_NAME'], "
+                "os.environ['NVD_BACKEND'], sys.argv[1:])",
+                "arg1",
+                "arg 2",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_run.returncode, 0, res_run.stderr)
+        self.assertIn("1 NVIDIA-G0 nvidia NVIDIA_only nvidia direct ['arg1', 'arg 2']", res_run.stdout)
+
+    def test_desktop_distrobox_container_id_prompt(self) -> None:
+        """Desktop skel .bashrc displays @CONTAINER_ID inside Distrobox and @\\h on host."""
+        bashrc = REPO_ROOT / "system_files/etc/skel/.bashrc"
+        res_host = subprocess.run(
+            ["bash", "-ic", f"source '{bashrc}'; printf '%s' \"$PS1\""],
+            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_host.returncode, 0, res_host.stderr)
+        self.assertIn(r"@\h", res_host.stdout)
+
+        res_box = subprocess.run(
+            ["bash", "-ic", f"source '{bashrc}'; printf '%s' \"$PS1\""],
+            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "CONTAINER_ID": "Amaryllis"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_box.returncode, 0, res_box.stderr)
+        self.assertIn("@Amaryllis", res_box.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

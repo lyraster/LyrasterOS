@@ -2,6 +2,9 @@
 # LyrasterOS LYR-EX Amaryllis Fish Configuration — Observatory Terminal
 
 set -g fish_greeting
+if test "$TERM" = "xterm"
+    set -gx TERM xterm-256color
+end
 set -gx EDITOR nvim
 set -gx VISUAL nvim
 set -gx PAGER less
@@ -31,6 +34,10 @@ function ff
 end
 
 function _lyraster_host
+    if set -q CONTAINER_ID; and test -n "$CONTAINER_ID"
+        echo -n "$CONTAINER_ID"
+        return 0
+    end
     set -l h (prompt_hostname)
     if string match -qr '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -- "$h"
         echo -n "lyrasteros"

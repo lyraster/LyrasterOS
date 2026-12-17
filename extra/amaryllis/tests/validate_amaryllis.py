@@ -124,6 +124,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "extra/amaryllis/build_files/02-configure.sh",
         "extra/amaryllis/orbstack/cloud-init.yaml",
         "extra/amaryllis/scripts/build-local-amaryllis.sh",
+        "extra/amaryllis/system_files/etc/ashrc",
         "extra/amaryllis/system_files/etc/os-release",
         "extra/amaryllis/system_files/etc/profile.d/00-lyraster-env.sh",
         "extra/amaryllis/system_files/etc/profile.d/10-lyraster-root-prompt.sh",
@@ -175,6 +176,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         v.check("shell", f"syntax_and_exec:{rel}", make_exec_check(rel, shell_bin))
 
     for prof_rel in (
+        "extra/amaryllis/system_files/etc/ashrc",
         "extra/amaryllis/system_files/etc/profile.d/00-lyraster-env.sh",
         "extra/amaryllis/system_files/etc/profile.d/10-lyraster-root-prompt.sh",
         "extra/amaryllis/system_files/etc/skel/.bashrc",
@@ -207,13 +209,17 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "observatory.toml" in cf and "yazi.toml" in cf, (
             "Containerfile must copy shared Yazi Observatory configs"
         )
-        assert "LANG=C.UTF-8" in cf and "LC_ALL=" not in cf, (
-            "Containerfile must set LANG=C.UTF-8 without forcing LC_ALL="
+        assert "LANG=C.UTF-8" in cf and "LC_ALL=" not in cf and "ENV=/etc/ashrc" in cf, (
+            "Containerfile must set LANG=C.UTF-8 and ENV=/etc/ashrc without forcing LC_ALL="
         )
         env_sh = v.read_text("extra/amaryllis/system_files/etc/profile.d/00-lyraster-env.sh")
-        assert "LANG=" in env_sh and "LC_ALL=" not in env_sh, (
-            "00-lyraster-env.sh must set LANG without forcing LC_ALL="
-        )
+        assert (
+            "LANG=" in env_sh
+            and "LC_ALL=" not in env_sh
+            and "ENV=" in env_sh
+            and "/etc/ashrc" in env_sh
+            and "xterm-256color" in env_sh
+        ), "00-lyraster-env.sh must set LANG, ENV=/etc/ashrc, and bare xterm->xterm-256color without forcing LC_ALL="
 
         p1 = v.read_text("extra/amaryllis/build_files/01-packages.sh")
         tokens = set(re.findall(r"[A-Za-z0-9_+.-]+", p1))
@@ -222,13 +228,23 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "shadow", "sudo", "util-linux", "procps-ng",
             "bash", "zsh", "fish", "fastfetch", "neovim", "yazi", "btop",
             "ca-certificates", "musl-locales", "git", "ripgrep", "fd", "fzf", "jq", "tmux",
+            "bc", "bzip2", "lsof", "musl-utils", "iproute2", "rsync", "tree",
         ):
             assert pkg in tokens, f"01-packages.sh missing required package: {pkg}"
 
         p2 = v.read_text("extra/amaryllis/build_files/02-configure.sh")
-        for needle in ("/etc/sudoers.d/wheel", "NOPASSWD: ALL", "visudo -cf", "vega", "usermod -s /bin/zsh root"):
+        for needle in (
+            "/etc/sudoers.d/wheel",
+            "NOPASSWD: ALL",
+            "visudo -cf",
+            "vega",
+            "usermod -s /bin/zsh root",
+            "/etc/shells",
+            "useradd -D -s /bin/zsh",
+            "/etc/ashrc",
+        ):
             assert needle in p2, f"02-configure.sh missing required configuration: {needle!r}"
-        return "Containerfile (Alpine, no ENTRYPOINT, zsh CMD, GPL-3.0-or-later), 01-packages.sh (gcompat+libstdc++), and 02-configure.sh (vega+wheel) verified"
+        return "Containerfile (Alpine, no ENTRYPOINT, zsh CMD, ENV=/etc/ashrc), 01-packages.sh, and 02-configure.sh (useradd -D /bin/zsh, /etc/shells, vega+wheel) verified"
 
     v.check("contracts", "containerfile_and_build_scripts", check_containerfile_and_build)
 
@@ -308,26 +324,43 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert (
             "_lyraster_host" in zshrc
             and "_lyraster_git_branch" in zshrc
+            and "CONTAINER_ID" in zshrc
+            and "xterm-256color" in zshrc
             and "@${_LYR_HOST}" in zshrc
             and "lyrasteros" in zshrc
             and "EUID == 0" in zshrc
             and "#e57a8a" in zshrc.lower()
             and "%(?.%F{#a78bfa}.%F{#e57a8a})❯" in zshrc
-        ), "Amaryllis .zshrc must use smart _lyraster_host, _lyraster_git_branch, UID-aware prompt, and non-zero exit indicator"
+        ), "Amaryllis .zshrc must use smart _lyraster_host (with CONTAINER_ID), _lyraster_git_branch, UID-aware prompt, and xterm-256color upgrade"
         fishrc = v.read_text("extra/amaryllis/system_files/etc/skel/.config/fish/config.fish")
         assert (
             "_lyraster_host" in fishrc
             and "_lyraster_git_branch" in fishrc
+            and "CONTAINER_ID" in fishrc
+            and "xterm-256color" in fishrc
             and "prompt_hostname" in fishrc
             and "lyrasteros" in fishrc
             and "e57a8a" in fishrc.lower()
             and "fish_right_prompt" in fishrc
-        ), "Amaryllis config.fish must use smart _lyraster_host, _lyraster_git_branch, UID-aware prompt, and fish_right_prompt"
+        ), "Amaryllis config.fish must use smart _lyraster_host (with CONTAINER_ID), _lyraster_git_branch, UID-aware prompt, and fish_right_prompt"
         root_sh = v.read_text("extra/amaryllis/system_files/etc/profile.d/10-lyraster-root-prompt.sh")
-        assert "lyrasteros" in root_sh and "229;122;138" in root_sh and "123;113;150" in root_sh, (
-            "10-lyraster-root-prompt.sh must collapse UUID/hex hostnames to lyrasteros with 2-line rose-red/muted hierarchy"
-        )
-        return "Fastfetch JSONC, btop Observatory theme, Neovim init.lua, and smart-hostname 2-line Zsh/Fish/Bash prompts verified"
+        assert (
+            "lyrasteros" in root_sh
+            and "CONTAINER_ID" in root_sh
+            and "229;122;138" in root_sh
+            and "123;113;150" in root_sh
+            and "/etc/ashrc" in root_sh
+        ), "10-lyraster-root-prompt.sh must support CONTAINER_ID, UUID/hex collapse, 2-line rose-red/violet hierarchy, and /etc/ashrc fallback"
+        ashrc = v.read_text("extra/amaryllis/system_files/etc/ashrc")
+        assert (
+            "SPDX-License-Identifier: GPL-3.0-or-later" in ashrc
+            and "CONTAINER_ID" in ashrc
+            and "lyrasteros" in ashrc
+            and "229;122;138" in ashrc
+            and "167;139;250" in ashrc
+            and "xterm-256color" in ashrc
+        ), "etc/ashrc must carry SPDX header, CONTAINER_ID + UUID folding, Observatory root/user prompt, and xterm-256color upgrade"
+        return "Fastfetch JSONC, btop Observatory theme, Neovim init.lua, /etc/ashrc, and Distrobox-aware 2-line Zsh/Fish/Bash prompts verified"
 
     v.check("structured", "tui_and_shell_configs", check_tui_configs)
 

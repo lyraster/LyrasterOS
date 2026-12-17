@@ -144,7 +144,7 @@ When an update is staged, reboot to activate the new deployment (`bootc status` 
 
 ## NVIDIA Open Variant (`x86_64`)
 
-For `x86_64` workstations and laptops with modern NVIDIA GPUs (**Turing GTX 16xx** and **RTX 20 / 30 / 40 / 50 series**), LyrasterOS publishes a dedicated `nvidia-open` child OCI image pre-built with open kernel modules, `egl-wayland`, `xorg-x11-drv-nvidia-cuda-libs`, `libva-nvidia-driver` (`LIBVA_DRIVER_NAME=nvidia`, `NVD_BACKEND=direct`), and `bootc` kernel arguments blacklisting `nouveau`:
+For `x86_64` workstations and laptops with modern NVIDIA GPUs (**Turing GTX 16xx** and **RTX 20 / 30 / 40 / 50 series**), LyrasterOS publishes a dedicated `nvidia-open` child OCI image pre-built with open kernel modules, `egl-wayland`, `xorg-x11-drv-nvidia-cuda-libs`, `xorg-x11-drv-nvidia-power`, `libva-nvidia-driver` (hybrid-safe dynamic VA-API + `NVD_BACKEND=direct`), `prime-run`, and `bootc` kernel arguments blacklisting `nouveau`:
 
 - **Symmetric OCI Tags**: `ghcr.io/lyraster/lyrasteros:nvidia` (rolling) · `ghcr.io/lyraster/lyrasteros:arpeggio-nvidia` (codename-pinned)
 
@@ -157,6 +157,19 @@ lyraster nvidia off      # Switch back to :arpeggio (or :latest)
 ```
 
 > **UEFI Secure Boot**: Because the `nvidia-open` kernel modules are compiled as out-of-tree `akmod` modules, ensure **Secure Boot is disabled** in your UEFI/BIOS before rebooting into the NVIDIA Open image.
+
+### Multi-GPU & Hybrid Laptops (Optimus / Dual-GPU)
+
+- **Standard Multi-GPU Offload (`switcheroo-control`)**: Enabled on all LyrasterOS Desktop images (`Intel + AMD`, `AMD + AMD`, `Intel/AMD + NVIDIA`, and dual-dGPU systems) for standard desktop and Steam GPU switching.
+- **Automatic Hybrid-Safe VA-API**: On the `nvidia-open` variant, `/usr/lib/systemd/user-environment-generators/20-lyraster-gpu` sets `LIBVA_DRIVER_NAME=nvidia` only on pure-NVIDIA machines. On hybrid laptops (Intel/AMD iGPU + NVIDIA dGPU), VA-API stays on `iHD`/`radeonsi` so video playback never wakes a sleeping dGPU.
+- **RTD3 Sleep & Wayland Suspend/Resume**: `lyraster-nvidia.conf` enables runtime D3 power management (`NVreg_DynamicPowerManagement=0x02`) and VRAM preservation (`NVreg_PreserveVideoMemoryAllocations=1`), backed by `nvidia-suspend.service`, `nvidia-resume.service`, `nvidia-hibernate.service`, and `nvidia-powerd.service`.
+- **On-Demand dGPU Offload (`prime-run`)**: Prefix heavy apps with `prime-run <command>`, or set Steam **Launch Options** to `prime-run %command%` to run games on the NVIDIA dGPU with OpenGL, Vulkan, and NVDEC VA-API offload.
+- **Dual-dGPU Primary Compositor Selection**: To pin Niri's primary rendering device on a dual-dGPU desktop, add the target render node to `~/.config/niri/config.kdl`:
+  ```kdl
+  debug {
+      render-drm-device "/dev/dri/renderD129"
+  }
+  ```
 
 ---
 

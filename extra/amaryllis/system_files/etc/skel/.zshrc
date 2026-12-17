@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # LyrasterOS LYR-EX Amaryllis Zsh Configuration — Observatory Terminal
 
+if [[ "${TERM:-}" == "xterm" ]]; then
+  export TERM="xterm-256color"
+fi
 export EDITOR="${EDITOR:-nvim}"
 export VISUAL="${VISUAL:-nvim}"
 export PAGER="${PAGER:-less}"
@@ -30,9 +33,13 @@ bindkey '^[[H' beginning-of-line
 bindkey '^[[F' end-of-line
 bindkey '^[[3~' delete-char
 
-# Collapse UUID / Docker-style 12+ hex container IDs to "lyrasteros" while
-# preserving custom hostnames.
+# Display Distrobox $CONTAINER_ID when set; otherwise collapse UUID / 12+ hex
+# container IDs to "lyrasteros" while preserving custom hostnames.
 _lyraster_host() {
+  if [[ -n "${CONTAINER_ID:-}" ]]; then
+    printf '%s' "${CONTAINER_ID}"
+    return 0
+  fi
   local h="${HOST%%.*}"
   if [[ "$h" =~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' ]] \
      || [[ "$h" =~ '^[0-9a-fA-F]{12,}$' ]]; then

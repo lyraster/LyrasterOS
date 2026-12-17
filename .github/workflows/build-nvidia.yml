@@ -93,7 +93,10 @@ jobs:
             bootc container lint
             grep -qx "nvidia-open" /usr/share/lyraster/gpu-variant
             find /usr/lib/modules -name "nvidia*.ko*" | grep -q .
-            rpm -q xorg-x11-drv-nvidia egl-wayland libva-nvidia-driver
+            rpm -q xorg-x11-drv-nvidia xorg-x11-drv-nvidia-power egl-wayland libva-nvidia-driver
+            test -x /usr/bin/prime-run
+            test -x /usr/lib/systemd/user-environment-generators/20-lyraster-gpu
+            systemctl is-enabled nvidia-suspend.service nvidia-resume.service nvidia-hibernate.service
             echo "NVIDIA_OPEN_SMOKE_OK"
           '
 

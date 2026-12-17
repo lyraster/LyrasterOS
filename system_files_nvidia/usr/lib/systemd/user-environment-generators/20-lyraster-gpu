@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Dynamically enable LIBVA_DRIVER_NAME=nvidia only on pure NVIDIA machines.
+# On hybrid / multi-GPU systems (e.g. Intel/AMD iGPU + NVIDIA dGPU), omit it
+# so libva auto-selects iHD/radeonsi on the primary GPU without waking the dGPU.
+set -euo pipefail
+
+DRM_SYSFS_DIR="${LYRASTER_DRM_SYSFS_DIR:-/sys/class/drm}"
+
+has_nvidia=0
+has_other_gpu=0
+
+shopt -s nullglob
+for card in "${DRM_SYSFS_DIR}"/card*; do
+    base="${card##*/}"
+    [[ "$base" =~ ^card[0-9]+$ ]] || continue
+    vendor_file="${card}/device/vendor"
+    [ -r "$vendor_file" ] || continue
+    vendor="$(tr '[:upper:]' '[:lower:]' < "$vendor_file" | tr -d '[:space:]')"
+    [ -n "$vendor" ] || continue
+    if [ "$vendor" = "0x10de" ]; then
+        has_nvidia=1
+    else
+        has_other_gpu=1
+    fi
+done
+
+if [ "$has_nvidia" -eq 1 ] && [ "$has_other_gpu" -eq 0 ]; then
+    printf 'LIBVA_DRIVER_NAME=nvidia\n'
+fi

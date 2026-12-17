@@ -11,6 +11,7 @@ systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
 systemctl enable firewalld.service
 systemctl enable power-profiles-daemon.service
+systemctl enable switcheroo-control.service
 systemctl enable qemu-guest-agent.service
 systemctl enable lyraster-os-release-sync.service
 systemctl enable lyraster-firstboot-autologin.service

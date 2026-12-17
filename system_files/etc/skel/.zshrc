@@ -35,7 +35,11 @@ bindkey '^[[3~' delete-char
 
 # Optical Observatory / Conservatory adaptive prompt (uses Kitty ANSI palette)
 setopt PROMPT_SUBST
-PROMPT=$'%F{magenta}◆%f %B%n%b%F{8}@%m · %f%F{yellow}%~%f\n%F{magenta}❯%f '
+if [[ -n "${CONTAINER_ID:-}" ]]; then
+  PROMPT=$'%F{magenta}◆%f %B%n%b%F{8}@${CONTAINER_ID} · %f%F{yellow}%~%f\n%F{magenta}❯%f '
+else
+  PROMPT=$'%F{magenta}◆%f %B%n%b%F{8}@%m · %f%F{yellow}%~%f\n%F{magenta}❯%f '
+fi
 RPROMPT='%F{8}%(?..exit %? )%f'
 
 alias ls='ls --color=auto'
