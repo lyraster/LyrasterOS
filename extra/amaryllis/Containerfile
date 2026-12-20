@@ -13,7 +13,6 @@ RUN chmod +x /tmp/build_files/*.sh && /tmp/build_files/01-packages.sh
 
 COPY extra/amaryllis/system_files/ /
 COPY system_files/usr/share/lyraster/branding/logo.ascii /usr/share/lyraster/branding/logo.ascii
-COPY system_files/etc/skel/.config/yazi/yazi.toml /etc/skel/.config/yazi/yazi.toml
 COPY system_files/usr/share/lyraster/yazi/observatory.toml /etc/skel/.config/yazi/theme.toml
 
 RUN /tmp/build_files/02-configure.sh && rm -rf /tmp/build_files /tmp/* /var/tmp/*

@@ -1,0 +1,124 @@
+/* LyrasterOS GTK4 / Libadwaita — Responsive Observatory (Dark) & Conservatory (Light) */
+/* Automatically re-evaluated live by GTK 4.20+ when xdg-desktop-portal color-scheme changes. */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --window-bg-color: #0d0b15;
+    --window-fg-color: #eee9f6;
+    --view-bg-color: #0d0b15;
+    --view-fg-color: #eee9f6;
+    --headerbar-bg-color: #141121;
+    --headerbar-fg-color: #eee9f6;
+    --headerbar-border-color: rgba(214, 199, 245, 0.14);
+    --headerbar-backdrop-color: #0d0b15;
+    --sidebar-bg-color: #141121;
+    --sidebar-fg-color: #c5bdd6;
+    --sidebar-backdrop-color: #0d0b15;
+    --sidebar-border-color: rgba(214, 199, 245, 0.14);
+    --card-bg-color: #141121;
+    --card-fg-color: #eee9f6;
+    --dialog-bg-color: #141121;
+    --dialog-fg-color: #eee9f6;
+    --popover-bg-color: #141121;
+    --popover-fg-color: #eee9f6;
+    --accent-bg-color: #a78bfa;
+    --accent-fg-color: #0d0b15;
+    --accent-color: #c4b5fd;
+    --warning-color: #e2a86b;
+    --shade-color: rgba(0, 0, 0, 0.36);
+  }
+
+  headerbar {
+    border-bottom: 1px solid rgba(214, 199, 245, 0.14);
+    box-shadow: none;
+  }
+
+  .navigation-sidebar,
+  placessidebar {
+    border-right: 1px solid rgba(214, 199, 245, 0.08);
+  }
+
+  .navigation-sidebar row:selected,
+  placessidebar row:selected {
+    background-color: #191529;
+    color: #c4b5fd;
+  }
+
+  selection,
+  *:selected {
+    background-color: rgba(167, 139, 250, 0.28);
+    color: #eee9f6;
+  }
+
+  popover > contents {
+    background-color: #141121;
+    border: 1px solid rgba(214, 199, 245, 0.28);
+    border-radius: 12px;
+  }
+
+  .lyraster-version-pill {
+    background-color: #191529;
+    color: #c4b5fd;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --window-bg-color: #f6f3fa;
+    --window-fg-color: #1e182b;
+    --view-bg-color: #fcfafe;
+    --view-fg-color: #1e182b;
+    --headerbar-bg-color: #f6f3fa;
+    --headerbar-fg-color: #1e182b;
+    --headerbar-border-color: rgba(34, 26, 54, 0.13);
+    --headerbar-backdrop-color: #f6f3fa;
+    --sidebar-bg-color: #f6f3fa;
+    --sidebar-fg-color: #4c4460;
+    --sidebar-backdrop-color: #f6f3fa;
+    --sidebar-border-color: rgba(34, 26, 54, 0.13);
+    --card-bg-color: #fcfafe;
+    --card-fg-color: #1e182b;
+    --dialog-bg-color: #fcfafe;
+    --dialog-fg-color: #1e182b;
+    --popover-bg-color: #fcfafe;
+    --popover-fg-color: #1e182b;
+    --accent-bg-color: #6e4ec2;
+    --accent-fg-color: #fcfafe;
+    --accent-color: #482c8f;
+    --warning-color: #bd8042;
+    --shade-color: rgba(34, 26, 54, 0.08);
+  }
+
+  headerbar {
+    border-bottom: 1px solid rgba(34, 26, 54, 0.13);
+    box-shadow: none;
+  }
+
+  .navigation-sidebar,
+  placessidebar {
+    border-right: 1px solid rgba(34, 26, 54, 0.08);
+  }
+
+  .navigation-sidebar row:selected,
+  placessidebar row:selected {
+    background-color: #ece6f5;
+    color: #482c8f;
+  }
+
+  selection,
+  *:selected {
+    background-color: rgba(110, 78, 194, 0.22);
+    color: #1e182b;
+  }
+
+  popover > contents {
+    background-color: #fcfafe;
+    border: 1px solid rgba(34, 26, 54, 0.28);
+    border-radius: 12px;
+  }
+
+  .lyraster-version-pill {
+    background-color: #ece6f5;
+    color: #482c8f;
+  }
+}

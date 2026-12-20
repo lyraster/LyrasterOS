@@ -196,7 +196,7 @@ if command -v flatpak >/dev/null 2>&1 && [ -f "${SHARE_DIR}/flathub.flatpakrepo"
 fi
 
 if command -v lyraster >/dev/null 2>&1; then
-  lyraster theme "$MODE" --no-noctalia >/dev/null 2>&1 || true
+  lyraster theme "$MODE" --no-noctalia --no-transition >/dev/null 2>&1 || true
 fi
 
 # Prefer systemd --user supervision (auto-restart on crash, clean stop on logout);
@@ -241,22 +241,24 @@ else
       noctalia >"${RUNTIME_DIR}/lyraster-noctalia.log" 2>&1 &
     fi
   fi
-
-  if command -v lyraster-switcher >/dev/null 2>&1; then
-    if ! pgrep -u "$CURRENT_UID" -f "lyraster-switcher daemon" >/dev/null 2>&1; then
-      lyraster-switcher daemon >"${RUNTIME_DIR}/lyraster-switcher.log" 2>&1 &
-    fi
-  fi
 fi
 
 # If saved theme differs from Noctalia default (e.g. switched offline/TTY), reconcile once IPC is ready
+# without invoking a duplicate theme-sync or a 120ms login screen-transition flash.
 if [ "$MODE" = "conservatory" ] && command -v noctalia >/dev/null 2>&1 && command -v lyraster >/dev/null 2>&1; then
   (
     i=0
     while [ "$i" -lt 25 ]; do
-      if noctalia msg theme-mode-set light >/dev/null 2>&1; then
-        lyraster theme-sync light >/dev/null 2>&1 || true
+      cur_noctalia_mode="$(noctalia msg theme-mode-get 2>/dev/null | tr -d '[:space:]' || true)"
+      if [ "$cur_noctalia_mode" = "light" ]; then
+        lyraster theme-sync light --no-transition >/dev/null 2>&1 || true
         break
+      elif [ "$cur_noctalia_mode" = "dark" ]; then
+        : > "${RUNTIME_DIR}/lyraster-no-transition-once"
+        if noctalia msg theme-mode-set light >/dev/null 2>&1; then
+          break
+        fi
+        rm -f "${RUNTIME_DIR}/lyraster-no-transition-once"
       fi
       sleep 0.2
       i=$((i + 1))

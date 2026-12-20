@@ -245,10 +245,20 @@ def run_gui() -> int:
         .lyraster-version-pill {
             padding: 3px 12px;
             border-radius: 999px;
-            background-color: alpha(@accent_bg_color, 0.14);
-            color: @accent_color;
             font-weight: 600;
             font-size: 0.88em;
+        }
+        @media (prefers-color-scheme: dark) {
+            .lyraster-version-pill {
+                background-color: #191529;
+                color: #c4b5fd;
+            }
+        }
+        @media (prefers-color-scheme: light) {
+            .lyraster-version-pill {
+                background-color: #ece6f5;
+                color: #482c8f;
+            }
         }
     """
 

@@ -304,7 +304,7 @@ class TestLyrasterRegressions(unittest.TestCase):
             time.sleep(0.1)
 
             calls = log_file.read_text(encoding="utf-8").splitlines()
-            self.assertIn("lyraster theme observatory --no-noctalia", calls)
+            self.assertIn("lyraster theme observatory --no-noctalia --no-transition", calls)
             self.assertIn("fcitx5 -d", calls)
             self.assertTrue(any(c.startswith("noctalia") for c in calls))
             pw_calls = [c for c in calls if c.startswith("pw-play ")]
@@ -391,7 +391,7 @@ exit 0
             )
             self.assertEqual(
                 os.readlink(xdg / "gtk-4.0/gtk.css"),
-                str(share / "gtk/conservatory.css"),
+                str(share / "gtk/gtk4.css"),
             )
             self.assertEqual(
                 os.readlink(xdg / "yazi/theme.toml"),
@@ -399,11 +399,12 @@ exit 0
             )
             self.assertEqual(wp_state.read_text(encoding="utf-8").strip(), str(share / "wallpapers/conservatory.png"))
 
-            # 3. theme-sync short-circuit when already matching, and switching when different
+            # 3. theme-sync always reconciles GTK/gsettings without looping back into Noctalia
             log_file.write_text("", encoding="utf-8")
             self.assertEqual(run_cli("theme-sync", "light").returncode, 0)
             sync_calls = log_file.read_text(encoding="utf-8")
-            self.assertNotIn("niri msg action load-config-file", sync_calls)
+            self.assertNotIn("noctalia msg theme-mode-set", sync_calls)
+            self.assertIn("gsettings set org.gnome.desktop.interface color-scheme prefer-light", sync_calls)
 
             self.assertEqual(run_cli("theme-sync", "dark").returncode, 0)
             self.assertEqual(run_cli("theme").stdout.strip(), "observatory")
@@ -1167,65 +1168,130 @@ exit 0
         self.assertEqual(res_box.returncode, 0, res_box.stderr)
         self.assertIn("@Amaryllis", res_box.stdout)
 
-    def test_lyraster_switcher_self_test_and_cli(self) -> None:
-        """lyraster-switcher --self-test passes headless, exits cleanly without display, and lyraster switcher delegates."""
-        switcher_bin = REPO_ROOT / "system_files/usr/bin/lyraster-switcher"
-        cli = REPO_ROOT / "system_files/usr/bin/lyraster"
+    def test_lyraster_switcher_native_niri_cli_and_dark_mode_sync(self) -> None:
+        """lyraster switcher dispatches native Niri 3D actions and theme/theme-sync reconcile GTK settings.ini + gsettings."""
+        cli_src = (REPO_ROOT / "system_files/usr/bin/lyraster").read_text(encoding="utf-8")
 
-        res_self = subprocess.run(
-            [sys.executable, str(switcher_bin), "--self-test"],
-            env={
-                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                "LYRASTER_TOKENS_PATH": str(REPO_ROOT / "system_files/usr/share/lyraster/branding/tokens.json"),
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(res_self.returncode, 0, res_self.stderr)
-        self.assertIn("self-test PASS", res_self.stdout)
-
-        # Without WAYLAND_DISPLAY/DISPLAY, standalone toggle exits cleanly non-zero without hanging
         with tempfile.TemporaryDirectory() as tmpdir:
-            res_headless = subprocess.run(
-                [sys.executable, str(switcher_bin), "toggle", "--mode", "arcade"],
-                env={"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": tmpdir},
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=10,
+            root = Path(tmpdir)
+            bindir = root / "bin"
+            home = root / "home"
+            bindir.mkdir(parents=True)
+            home.mkdir(parents=True)
+            cli = bindir / "lyraster"
+            cli.write_text(
+                cli_src.replace("/usr/share/lyraster", str(REPO_ROOT / "system_files/usr/share/lyraster")),
+                encoding="utf-8",
             )
-            self.assertNotEqual(res_headless.returncode, 0)
-            self.assertIn("no Wayland or X11 display", res_headless.stderr)
+            cli.chmod(0o755)
+            log_file = root / "calls.log"
 
-            # `lyraster switcher` rejects invalid mode and delegates valid modes cleanly
-            res_bad = subprocess.run(
-                ["bash", str(cli), "switcher", "bogus"],
-                env={"PATH": "/usr/bin:/bin", "HOME": tmpdir},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            make_stub(bindir / "niri", f'echo "niri $*" >> "{log_file}"\n')
+            make_stub(bindir / "gsettings", f'echo "gsettings $*" >> "{log_file}"\n')
+            make_stub(bindir / "noctalia", f'echo "noctalia $*" >> "{log_file}"\n')
+
+            env = {
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "HOME": str(home),
+                "XDG_CONFIG_HOME": str(home / ".config"),
+                "LYRASTER_BRAND_DIR": str(REPO_ROOT / "system_files/usr/share/lyraster"),
+            }
+
+            # 1. Invalid switcher mode exits non-zero
+            res_bad = subprocess.run(["bash", str(cli), "switcher", "bogus"], env=env, capture_output=True, text=True, check=False)
             self.assertNotEqual(res_bad.returncode, 0)
             self.assertIn("arcade", res_bad.stderr)
 
-            bindir = Path(tmpdir) / "bin"
-            bindir.mkdir()
-            log_file = Path(tmpdir) / "switcher.log"
-            make_stub(bindir / "lyraster-switcher", f'echo "$*" >> "{log_file}"\n')
+            # 2. `lyraster switcher arcade|cascade` dispatches native Niri actions
             for mode in ("arcade", "cascade"):
-                res_ok = subprocess.run(
-                    ["bash", str(cli), "switcher", mode],
-                    env={"PATH": f"{bindir}:/usr/bin:/bin", "HOME": tmpdir},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
+                res_ok = subprocess.run(["bash", str(cli), "switcher", mode], env=env, capture_output=True, text=True, check=False)
                 self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            calls = log_file.read_text(encoding="utf-8")
+            self.assertIn("niri msg action toggle-arcade", calls)
+            self.assertIn("niri msg action toggle-cascade", calls)
+
+            # 3. `lyraster theme` symlinks responsive gtk4.css, strips static prefer-dark from gtk-4.0/settings.ini,
+            #    and updates gtk-3.0/settings.ini while preserving custom keys
+            gtk4_ini = home / ".config/gtk-4.0/settings.ini"
+            gtk4_ini.parent.mkdir(parents=True, exist_ok=True)
+            gtk4_ini.write_text("[Settings]\ngtk-font-name=DM Sans 11\ngtk-application-prefer-dark-theme=1\n", encoding="utf-8")
+
+            res_obs = subprocess.run(["bash", str(cli), "theme", "observatory", "--no-noctalia"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res_obs.returncode, 0, res_obs.stderr)
             self.assertEqual(
-                log_file.read_text(encoding="utf-8").strip().splitlines(),
-                ["toggle --mode arcade", "toggle --mode cascade"],
+                os.readlink(home / ".config/gtk-4.0/gtk.css"),
+                str(REPO_ROOT / "system_files/usr/share/lyraster/gtk/gtk4.css"),
             )
+            ini4_txt = gtk4_ini.read_text(encoding="utf-8")
+            self.assertIn("gtk-font-name=DM Sans 11", ini4_txt)
+            self.assertNotIn("gtk-application-prefer-dark-theme", ini4_txt)
+            self.assertIn("gtk-application-prefer-dark-theme=1", (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"))
+
+            res_con = subprocess.run(["bash", str(cli), "theme", "conservatory", "--no-noctalia"], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res_con.returncode, 0, res_con.stderr)
+            self.assertIn("gtk-application-prefer-dark-theme=0", (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"))
+            self.assertNotIn("gtk-application-prefer-dark-theme", gtk4_ini.read_text(encoding="utf-8"))
+
+            # 4. `lyraster theme-sync dark` reconciles drifted gtk-3.0 settings.ini + gsettings even when THEME_FILE already says observatory,
+            #    and triggers `niri msg action do-screen-transition --delay-ms 120` BEFORE gsettings when NIRI_SOCKET is active
+            (home / ".config/lyraster").mkdir(parents=True, exist_ok=True)
+            (home / ".config/lyraster/theme").write_text("observatory\n", encoding="utf-8")
+            env_niri = dict(env, NIRI_SOCKET="/tmp/fake-niri.sock")
+            log_file.write_text("", encoding="utf-8")
+            res_sync = subprocess.run(["bash", str(cli), "theme-sync", "dark"], env=env_niri, capture_output=True, text=True, check=False)
+            self.assertEqual(res_sync.returncode, 0, res_sync.stderr)
+            self.assertIn("gtk-application-prefer-dark-theme=1", (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"))
+            sync_calls = log_file.read_text(encoding="utf-8")
+            self.assertIn("niri msg action do-screen-transition --delay-ms 120", sync_calls)
+            self.assertIn("gsettings set org.gnome.desktop.interface color-scheme prefer-dark", sync_calls)
+            self.assertLess(
+                sync_calls.index("niri msg action do-screen-transition --delay-ms 120"),
+                sync_calls.index("gsettings set org.gnome.desktop.interface color-scheme prefer-dark"),
+                "do-screen-transition must fire BEFORE gsettings color-scheme update",
+            )
+            self.assertNotIn("noctalia msg theme-mode-set", sync_calls)
+
+            # 5. `lyraster theme conservatory` with NIRI_SOCKET triggers screen transition; `--no-transition` skips it
+            log_file.write_text("", encoding="utf-8")
+            res_tr = subprocess.run(["bash", str(cli), "theme", "conservatory", "--no-noctalia"], env=env_niri, capture_output=True, text=True, check=False)
+            self.assertEqual(res_tr.returncode, 0, res_tr.stderr)
+            tr_calls = log_file.read_text(encoding="utf-8")
+            self.assertIn("niri msg action do-screen-transition --delay-ms 120", tr_calls)
+            self.assertLess(
+                tr_calls.index("niri msg action do-screen-transition --delay-ms 120"),
+                tr_calls.index("gsettings set org.gnome.desktop.interface color-scheme prefer-light"),
+            )
+
+            log_file.write_text("", encoding="utf-8")
+            res_notr = subprocess.run(["bash", str(cli), "theme", "observatory", "--no-noctalia", "--no-transition"], env=env_niri, capture_output=True, text=True, check=False)
+            self.assertEqual(res_notr.returncode, 0, res_notr.stderr)
+            notr_calls = log_file.read_text(encoding="utf-8")
+            self.assertNotIn("do-screen-transition", notr_calls)
+            self.assertIn("gsettings set org.gnome.desktop.interface color-scheme prefer-dark", notr_calls)
+
+            # 6. `lyraster theme-sync light --no-transition` and one-shot `lyraster-no-transition-once` skip do-screen-transition
+            log_file.write_text("", encoding="utf-8")
+            res_ts_notr = subprocess.run(["bash", str(cli), "theme-sync", "light", "--no-transition"], env=env_niri, capture_output=True, text=True, check=False)
+            self.assertEqual(res_ts_notr.returncode, 0, res_ts_notr.stderr)
+            ts_notr_calls = log_file.read_text(encoding="utf-8")
+            self.assertNotIn("do-screen-transition", ts_notr_calls)
+            self.assertIn("gsettings set org.gnome.desktop.interface color-scheme prefer-light", ts_notr_calls)
+
+            rt_dir = root / "runtime"
+            rt_dir.mkdir(parents=True, exist_ok=True)
+            once_flag = rt_dir / "lyraster-no-transition-once"
+            once_flag.write_text("", encoding="utf-8")
+            log_file.write_text("", encoding="utf-8")
+            res_once = subprocess.run(
+                ["bash", str(cli), "theme-sync", "dark"],
+                env=dict(env_niri, XDG_RUNTIME_DIR=str(rt_dir)),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_once.returncode, 0, res_once.stderr)
+            self.assertFalse(once_flag.exists(), "lyraster-no-transition-once must be consumed on first theme-sync")
+            self.assertNotIn("do-screen-transition", log_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

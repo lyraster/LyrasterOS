@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# System-wide .zshenv for LyrasterOS (LYR-EX Amaryllis), sourced on all Zsh invocations
+# including non-login `zsh -c` (e.g. `container machine run -- <cmd>`).
+
+export LANG="${LANG:-C.UTF-8}"
+if [[ "${TERM:-}" == "xterm" ]]; then
+	export TERM="xterm-256color"
+fi
+export COLORTERM="${COLORTERM:-truecolor}"
+export EDITOR="${EDITOR:-nvim}"
+export VISUAL="${VISUAL:-nvim}"
+
+# Preserve Alpine's XDG ZDOTDIR fallback when $HOME has no .z* startup files
+if [[ -z "${ZDOTDIR-}" ]] && _x=("$HOME"/.z{shenv,profile,shrc,login}(N)) && (( ! $#_x )); then
+	ZDOTDIR=${XDG_CONFIG_HOME:-$HOME/.config}/zsh
+fi
+unset _x

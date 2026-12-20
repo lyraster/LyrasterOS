@@ -11,6 +11,7 @@ import re
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Callable
 
@@ -125,21 +126,25 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "extra/amaryllis/orbstack/cloud-init.yaml",
         "extra/amaryllis/scripts/build-local-amaryllis.sh",
         "extra/amaryllis/system_files/etc/ashrc",
+        "extra/amaryllis/system_files/etc/issue",
+        "extra/amaryllis/system_files/etc/motd",
         "extra/amaryllis/system_files/etc/os-release",
         "extra/amaryllis/system_files/etc/profile.d/00-lyraster-env.sh",
         "extra/amaryllis/system_files/etc/profile.d/10-lyraster-root-prompt.sh",
+        "extra/amaryllis/system_files/etc/zsh/zshenv",
         "extra/amaryllis/system_files/etc/skel/.bashrc",
+        "extra/amaryllis/system_files/etc/skel/.tmux.conf",
         "extra/amaryllis/system_files/etc/skel/.config/btop/btop.conf",
         "extra/amaryllis/system_files/usr/share/btop/themes/lyraster_observatory.theme",
         "extra/amaryllis/system_files/etc/skel/.config/fastfetch/config.jsonc",
         "extra/amaryllis/system_files/etc/skel/.config/fish/config.fish",
         "extra/amaryllis/system_files/etc/skel/.config/nvim/init.lua",
+        "extra/amaryllis/system_files/etc/skel/.config/yazi/yazi.toml",
         "extra/amaryllis/system_files/etc/skel/.zshrc",
         "extra/amaryllis/system_files/usr/bin/lyraster",
         "extra/amaryllis/tests/validate_amaryllis.py",
         # Shared repo assets consumed by Containerfile
         "system_files/usr/share/lyraster/branding/logo.ascii",
-        "system_files/etc/skel/.config/yazi/yazi.toml",
         "system_files/usr/share/lyraster/yazi/observatory.toml",
     ]
 
@@ -206,8 +211,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "system_files/usr/share/lyraster/branding/logo.ascii" in cf, (
             "Containerfile must copy canonical logo.ascii from repo root"
         )
-        assert "observatory.toml" in cf and "yazi.toml" in cf, (
-            "Containerfile must copy shared Yazi Observatory configs"
+        assert "observatory.toml" in cf and "system_files/etc/skel/.config/yazi/yazi.toml" not in cf, (
+            "Containerfile must copy shared Yazi Observatory theme without overwriting Amaryllis container-native yazi.toml"
         )
         assert "LANG=C.UTF-8" in cf and "LC_ALL=" not in cf and "ENV=/etc/ashrc" in cf, (
             "Containerfile must set LANG=C.UTF-8 and ENV=/etc/ashrc without forcing LC_ALL="
@@ -360,7 +365,52 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             and "167;139;250" in ashrc
             and "xterm-256color" in ashrc
         ), "etc/ashrc must carry SPDX header, CONTAINER_ID + UUID folding, Observatory root/user prompt, and xterm-256color upgrade"
-        return "Fastfetch JSONC, btop Observatory theme, Neovim init.lua, /etc/ashrc, and Distrobox-aware 2-line Zsh/Fish/Bash prompts verified"
+
+        motd = v.read_text("extra/amaryllis/system_files/etc/motd")
+        assert motd.strip() == "" and "alpine" not in motd.lower(), (
+            "etc/motd must be empty with zero Alpine leftovers"
+        )
+        issue = v.read_text("extra/amaryllis/system_files/etc/issue")
+        assert "LyrasterOS (LYR-EX Amaryllis)" in issue and "alpine" not in issue.lower(), (
+            "etc/issue must display LyrasterOS (LYR-EX Amaryllis) branding with zero Alpine wording"
+        )
+
+        zshenv = v.read_text("extra/amaryllis/system_files/etc/zsh/zshenv")
+        assert (
+            'LANG="${LANG:-C.UTF-8}"' in zshenv
+            and "LC_ALL=" not in zshenv
+            and "xterm-256color" in zshenv
+            and "COLORTERM=" in zshenv
+            and "EDITOR=" in zshenv
+        ), "etc/zsh/zshenv must export fallback LANG=C.UTF-8, COLORTERM, EDITOR, and xterm-256color without forcing LC_ALL="
+
+        tmux_conf = v.read_text("extra/amaryllis/system_files/etc/skel/.tmux.conf")
+        for needle in (
+            "SPDX-License-Identifier: GPL-3.0-or-later",
+            'default-terminal "tmux-256color"',
+            "xterm-256color:RGB",
+            "mouse on",
+            "base-index 1",
+            "pane-base-index 1",
+            "escape-time 10",
+            "#141121",
+            "#a78bfa",
+            "#e2a86b",
+            "#eee9f6",
+        ):
+            assert needle in tmux_conf, f"Amaryllis .tmux.conf missing {needle!r}"
+
+        yazi_raw = v.read_text("extra/amaryllis/system_files/etc/skel/.config/yazi/yazi.toml")
+        assert "xdg-open" not in yazi_raw.lower(), "Amaryllis yazi.toml must NOT reference xdg-open"
+        yazi_cfg = tomllib.loads(yazi_raw)
+        opener = yazi_cfg.get("opener", {})
+        assert any("nvim" in str(item.get("run", "")) for item in opener.get("edit", [])), (
+            "Amaryllis yazi.toml edit opener must invoke nvim"
+        )
+        assert any("less" in str(item.get("run", "")) for item in opener.get("open", [])), (
+            "Amaryllis yazi.toml open opener must invoke less"
+        )
+        return "Fastfetch, btop, Neovim, tmux, container-native Yazi, /etc/motd, /etc/issue, /etc/zsh/zshenv, /etc/ashrc, and 2-line prompts verified"
 
     v.check("structured", "tui_and_shell_configs", check_tui_configs)
 

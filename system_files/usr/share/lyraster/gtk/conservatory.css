@@ -1,4 +1,30 @@
-/* LyrasterOS GTK3/GTK4 — Conservatory (Light) */
+/* LyrasterOS GTK3/GTK4/Libadwaita — Conservatory (Light) */
+
+:root {
+  --window-bg-color: #f6f3fa;
+  --window-fg-color: #1e182b;
+  --view-bg-color: #fcfafe;
+  --view-fg-color: #1e182b;
+  --headerbar-bg-color: #f6f3fa;
+  --headerbar-fg-color: #1e182b;
+  --headerbar-border-color: rgba(34, 26, 54, 0.13);
+  --headerbar-backdrop-color: #f6f3fa;
+  --sidebar-bg-color: #f6f3fa;
+  --sidebar-fg-color: #4c4460;
+  --sidebar-backdrop-color: #f6f3fa;
+  --sidebar-border-color: rgba(34, 26, 54, 0.13);
+  --card-bg-color: #fcfafe;
+  --card-fg-color: #1e182b;
+  --dialog-bg-color: #fcfafe;
+  --dialog-fg-color: #1e182b;
+  --popover-bg-color: #fcfafe;
+  --popover-fg-color: #1e182b;
+  --accent-bg-color: #6e4ec2;
+  --accent-fg-color: #fcfafe;
+  --accent-color: #482c8f;
+  --warning-color: #bd8042;
+  --shade-color: rgba(34, 26, 54, 0.08);
+}
 
 @define-color window_bg_color #f6f3fa;
 @define-color window_fg_color #1e182b;
@@ -23,12 +49,6 @@
 @define-color accent_color #482c8f;
 @define-color warning_color #bd8042;
 @define-color shade_color rgba(34, 26, 54, 0.08);
-
-window,
-.background {
-  background-color: @window_bg_color;
-  color: @window_fg_color;
-}
 
 headerbar {
   background-color: @headerbar_bg_color;

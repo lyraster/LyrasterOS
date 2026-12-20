@@ -2,4 +2,4 @@
 Description=LyrasterOS Wayland Desktop Services
 PartOf=graphical-session.target
 After=graphical-session.target
-Wants=lyraster-noctalia.service lyraster-fcitx5.service lyraster-polkit-agent.service lyraster-cliphist.service lyraster-switcher.service
+Wants=lyraster-noctalia.service lyraster-fcitx5.service lyraster-polkit-agent.service lyraster-cliphist.service

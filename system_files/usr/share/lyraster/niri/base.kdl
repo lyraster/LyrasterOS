@@ -126,14 +126,6 @@ layer-rule {
     place-within-backdrop true
 }
 
-layer-rule {
-    match namespace="^lyraster-switcher$"
-    background-effect {
-        blur true
-        xray false
-    }
-}
-
 window-rule {
     geometry-corner-radius 12
     clip-to-geometry true
@@ -165,13 +157,13 @@ binds {
     Mod+C { close-window; }
     Alt+F4 { close-window; }
 
-    // 3D Window Switcher (Arcade & Cascade — hold-cycle + VM-safe sticky toggle)
-    Alt+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "next" "--hold" "alt"; }
-    Alt+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "prev" "--hold" "alt"; }
-    Mod+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "next" "--hold" "super"; }
-    Mod+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "prev" "--hold" "super"; }
-    Mod+BracketLeft repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "arcade"; }
-    Mod+BracketRight repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "cascade"; }
+    // Compositor-native in-place 3D Window Switcher (Arcade & Cascade — hold-cycle + VM-safe sticky toggle)
+    Alt+Tab repeat=false { arcade-next; }
+    Alt+Shift+Tab repeat=false { arcade-prev; }
+    Mod+Tab repeat=false { cascade-next; }
+    Mod+Shift+Tab repeat=false { cascade-prev; }
+    Mod+BracketLeft repeat=false { toggle-arcade; }
+    Mod+BracketRight repeat=false { toggle-cascade; }
 
     // Focus navigation (Vim + Arrows)
     Mod+H { focus-column-left; }

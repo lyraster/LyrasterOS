@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE_REF="${IMAGE_REF:-localhost/lyrasteros:lyr-01}"
+NIRI_BUILDER_REF="${NIRI_BUILDER_REF:-localhost/lyrasteros-niri-builder:lyr-01}"
 BIB_IMAGE="${BIB_IMAGE:-ghcr.io/osbuild/bootc-image-builder:latest}"
 ISO_NAME="LyrasterOS-LYR-01-Arpeggio-aarch64.iso"
 QCOW2_NAME="LyrasterOS-LYR-01-Arpeggio-aarch64.qcow2"
@@ -13,6 +14,7 @@ Usage: ./scripts/build-local-arm64.sh <command>
 
 Commands:
   setup   Initialize & start a rootful arm64 Podman Linux VM on macOS (one-time)
+  niri    Fast incremental build of patched arm64 niri binary (~25s on cache hit)
   image   Build arm64 bootc OCI image locally and run `bootc container lint`
   iso     Build local arm64 UEFI installer ISO into dist/ (for Parallels Desktop)
   qcow2   Build local arm64 QCOW2 disk image into dist/
@@ -66,6 +68,30 @@ cmd_setup() {
   podman machine start
   resolve_container_host
   podman info --format 'Podman ready (rootless={{.Host.Security.Rootless}}, arch={{.Host.Arch}})'
+}
+
+cmd_niri() {
+  local out_path="${1:-${ROOT_DIR}/dist/niri-aarch64}"
+  ensure_rootful
+  cd "$ROOT_DIR"
+  mkdir -p "$(dirname "$out_path")"
+
+  echo "==> Building incremental arm64 niri-builder target: ${NIRI_BUILDER_REF}"
+  podman build \
+    --platform linux/arm64 \
+    --target niri-builder \
+    --tag "${NIRI_BUILDER_REF}" \
+    -f Containerfile \
+    .
+
+  local cid
+  cid="$(podman create --platform linux/arm64 "${NIRI_BUILDER_REF}" /bin/true)"
+  trap 'podman rm -f "${cid}" >/dev/null 2>&1 || true' RETURN
+  podman cp "${cid}:/out/niri" "${out_path}"
+  chmod +x "${out_path}"
+  echo "==> Extracted patched arm64 niri binary: ${out_path}"
+  ls -lh "${out_path}"
+  shasum -a 256 "${out_path}"
 }
 
 cmd_image() {
@@ -134,6 +160,7 @@ cmd_qcow2() {
 
 case "${1:-}" in
   setup) cmd_setup ;;
+  niri)  cmd_niri "${2:-}" ;;
   image) cmd_image ;;
   iso)   cmd_iso ;;
   qcow2) cmd_qcow2 ;;

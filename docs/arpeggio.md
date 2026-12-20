@@ -129,7 +129,7 @@ When an update is staged, reboot to activate the new deployment (`bootc status` 
 |---|---|
 | `lyraster info` | Displays the Lyraster ASCII monogram, `OS: LyrasterOS`, `Version: LYR-01 Arpeggio`, active theme, kernel & architecture, and `bootc status` summary |
 | `lyraster about [--text]` | Opens the minimalist native GTK4 **About LyrasterOS** window (or prints a plain-text system & hardware summary when `--text` is passed or on a headless TTY) |
-| `lyraster switcher [arcade\|cascade]` | Toggles the native GPU-accelerated 3D window switcher in **Arcade** or **Cascade** mode (sticky, VM-safe) |
+| `lyraster switcher [arcade\|cascade]` | Toggles Niri's compositor-native in-place 3D window switcher in **Arcade** or **Cascade** mode (`niri msg action toggle-arcade\|toggle-cascade`, sticky & VM-safe) |
 | `lyraster apps` | Opens **Lyraster Curated** (`lyraster-curated`), the native GTK4 one-click installer for curated apps (12 dual-arch + `Steam` on `x86_64`) |
 | `lyraster install [list\|<id>]` | Lists curated apps for the current architecture (`list`) or installs a curated app by ID from the terminal |
 | `lyraster remove <id>` | Uninstalls a curated app by ID |
@@ -174,16 +174,16 @@ lyraster nvidia off      # Switch back to :arpeggio (or :latest)
 
 ---
 
-## Motion, Glass & 3D Window Switcher (`Arcade` & `Cascade`)
+## Motion, Glass & Compositor-Native 3D Window Switcher (`Arcade` & `Cascade`)
 
 LyrasterOS aligns compositor motion and surface optics with the [`lyraster.com`](https://lyraster.com) visual language:
 
 - **Zero-Bounce Motion Constitution**: Niri 26.04 uses critically damped (`damping-ratio=1.0`) springs for view, workspace, window, and overview transitions, paired with `cubic-bezier(0.16, 1.0, 0.3, 1.0)` open/close shaders (fast launch, silky exponential-out settle, zero overshoot) and `fade` transitions in Noctalia Shell.
-- **Restrained Native Glass**: Niri's native `blur` applies exclusively to floating chrome (`lyraster-switcher` overlay) and translucent Kitty terminals (`background-effect { blur true; xray true; }`), paired with soft dual-theme elevation shadows in `observatory.kdl` and `conservatory.kdl`.
-- **Dual-Mode 3D Switcher (`lyraster-switcher`)**: A resident GTK4 + `Gtk4LayerShell` + `Gsk` 3D daemon offering two modes with live `340ms` 3D morphing (`V` key or bottom `ARCADE · CASCADE` pill), zero clipboard pollution, and automatic Observatory / Conservatory theme sync:
-  - **Arcade** (`Alt + Tab` / `Super + [`): Horizontal orbital arc with flat centered focus card and gentle `±12°–18°` flanking cards.
-  - **Cascade** (`Super + Tab` / `Super + ]`): Uniform `+15°` diagonal Z-depth rail receding from front-left to back-right-up.
-  - **VM-Safe Sticky Controls**: `Super + [` (Arcade), `Super + ]` (Cascade), and `lyraster switcher [arcade|cascade]` open sticky mode without relying on modifier key-up events (immune to Parallels/UTM/QEMU host key capture); navigate with `Tab` / `Shift+Tab` / Arrows / `H` / `L` / scroll wheel, press `V` to morph modes, `Enter` or click to focus, `Esc` to cancel.
+- **Restrained Native Glass**: Niri's native `blur` applies cleanly to translucent Kitty terminals (`background-effect { blur true; xray true; }`), paired with soft dual-theme elevation shadows in `observatory.kdl` and `conservatory.kdl`.
+- **Compositor-Native In-Place 3D Switcher (Niri 26.04)**: Built directly into Niri's GPU renderer — real live windows fly smoothly off their on-screen tiled slots over the live wallpaper and Noctalia top bar (zero separate overlay backdrop, zero screenshots, zero clipboard pollution) as **100% opaque** depth-dimmed 3D cards with an analytical inverse-homography GLSL shader and live `V`-key 3D morphing:
+  - **Arcade** (`Alt + Tab` / `Super + [`): Uniform `16:10` Cover Flow frames with centered `0°` focus card and dramatic `±38°–46°` flanking arc.
+  - **Cascade** (`Super + Tab` / `Super + ]`): Uniform `+28°` diagonal Flip 3D depth stack receding front-left to back-right-up.
+  - **VM-Safe Sticky Controls**: `Super + [` (`toggle-arcade`), `Super + ]` (`toggle-cascade`), and `lyraster switcher [arcade|cascade]` stay open without relying on modifier key-up events (immune to Parallels/UTM/QEMU host key capture); cycle with `Tab` / `Shift+Tab` / Arrows / `H` / `L` / scroll wheel, press `V` to morph live between `Arcade` and `Cascade`, `Enter` or click to focus, `Esc` to cancel.
 
 ---
 

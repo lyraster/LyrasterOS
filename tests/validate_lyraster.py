@@ -233,6 +233,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "docs/arpeggio.md",
         "LICENSE",
         "ASSETS-LICENSE.md",
+        "build_files/00-build-niri.sh",
         "build_files/01-packages.sh",
         "build_files/02-fonts-and-assets.sh",
         "build_files/03-system-setup.sh",
@@ -240,6 +241,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "build_files/06-nvidia-open.sh",
         "build_files/sources.env",
         "build_files/generate-wallpapers.py",
+        "patches/niri/0001-lyraster-switcher3d.patch",
         "scripts/build-local-arm64.sh",
         "scripts/rebrand-iso.sh",
         "bib/iso.toml",
@@ -285,11 +287,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/usr/lib/systemd/user/lyraster-fcitx5.service",
         "system_files/usr/lib/systemd/user/lyraster-polkit-agent.service",
         "system_files/usr/lib/systemd/user/lyraster-cliphist.service",
-        "system_files/usr/lib/systemd/user/lyraster-switcher.service",
         "system_files/usr/bin/lyraster",
         "system_files/usr/bin/lyraster-curated",
         "system_files/usr/bin/lyraster-about",
-        "system_files/usr/bin/lyraster-switcher",
         "system_files/usr/share/lyraster/curated-apps.json",
         "system_files/usr/share/lyraster/flathub.flatpakrepo",
         "system_files/usr/share/applications/com.lyraster.Curated.desktop",
@@ -297,8 +297,10 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/etc/fonts/local.conf",
         "system_files/etc/xdg/noctalia/config.toml",
         "system_files/etc/xdg/noctalia/palettes/Lyraster.json",
+        "system_files/etc/xdg/xdg-desktop-portal/niri-portals.conf",
         "system_files/usr/share/lyraster/noctalia-plugins/about/plugin.toml",
         "system_files/usr/share/lyraster/noctalia-plugins/about/shortcut.luau",
+        "system_files/usr/share/lyraster/gtk/gtk4.css",
         "system_files/usr/share/lyraster/gtk/observatory.css",
         "system_files/usr/share/lyraster/gtk/conservatory.css",
         "system_files/usr/share/lyraster/niri/base.kdl",
@@ -315,6 +317,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         "system_files/etc/skel/.config/fcitx5/profile",
         "system_files/etc/skel/.config/fcitx5/conf/pinyin.conf",
         "system_files/etc/skel/.config/kitty/kitty.conf",
+        "system_files/etc/skel/.config/gtk-3.0/settings.ini",
         "system_files/etc/skel/.bashrc",
         "system_files/etc/skel/.zshrc",
         "system_files/etc/skel/.config/fish/config.fish",
@@ -416,7 +419,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "render-drm-device",
             "Arcade",
             "Cascade",
-            "lyraster-switcher",
+            "toggle-arcade",
+            "toggle-cascade",
             "lyraster switcher",
             "0.16, 1.0, 0.3, 1.0",
         ):
@@ -446,6 +450,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
     # 2. Shell Syntax (`bash -n`), Python Compile & Executable Bits (`+x`)
     # ------------------------------------------------------------------
     shell_scripts = [
+        "build_files/00-build-niri.sh",
         "build_files/01-packages.sh",
         "build_files/02-fonts-and-assets.sh",
         "build_files/03-system-setup.sh",
@@ -496,7 +501,6 @@ def run_all_checks(root: Path) -> list[CheckResult]:
     for py_rel in (
         "system_files/usr/bin/lyraster-curated",
         "system_files/usr/bin/lyraster-about",
-        "system_files/usr/bin/lyraster-switcher",
     ):
         def make_py_exec_check(script_rel: str) -> Callable[[], str]:
             def _check() -> str:
@@ -1000,6 +1004,20 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert re.search(r"^\s*ARG\s+FEDORA_VERSION=44\b", cf, re.MULTILINE), (
             "Containerfile must set ARG FEDORA_VERSION=44"
         )
+        assert "FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION} AS niri-builder" in cf, (
+            "Containerfile must build patched Niri in isolated multi-stage niri-builder stage"
+        )
+        for stage_step in (
+            "/tmp/build_files/00-build-niri.sh deps",
+            "/tmp/build_files/00-build-niri.sh prepare",
+            "/tmp/build_files/00-build-niri.sh build",
+            "COPY build_files/01-packages.sh /tmp/build_files/01-packages.sh",
+            "COPY --from=niri-builder /out/niri /usr/bin/niri",
+        ):
+            assert stage_step in cf, f"Containerfile missing 3-layer cache step: {stage_step!r}"
+        assert cf.index("COPY --from=niri-builder /out/niri /usr/bin/niri") > cf.index("03-system-setup.sh"), (
+            "Containerfile must overlay /out/niri AFTER 03-system-setup.sh so patch edits skip Stage 2"
+        )
         assert "FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}" in cf, (
             "Containerfile must use FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}"
         )
@@ -1008,10 +1026,12 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "Containerfile must COPY system_files/ to /"
         )
         assert "05-clash-verge.sh" in cf, "Containerfile must invoke build_files/05-clash-verge.sh"
+        assert "/usr/bin/lyraster-switcher" not in cf, (
+            "Containerfile must not reference removed external /usr/bin/lyraster-switcher"
+        )
         for exec_bin in (
             "/usr/bin/lyraster-about",
             "/usr/bin/lyraster-curated",
-            "/usr/bin/lyraster-switcher",
             "/usr/libexec/lyraster-os-release-sync",
             "/usr/libexec/lyraster-niri-session",
         ):
@@ -1037,7 +1057,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "nwg-displays", "pavucontrol", "blueman", "nm-connection-editor",
             "fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-gtk3", "fcitx5-gtk4", "fcitx5-qt6",
             "firefox", "nautilus", "gvfs", "file-roller", "loupe",
-            "gnome-text-editor", "gnome-calculator", "gtk4", "gtk4-layer-shell", "libadwaita", "python3-gobject",
+            "gnome-text-editor", "gnome-calculator", "gtk4", "libadwaita", "python3-gobject",
             "kitty", "zsh", "fish", "yazi", "neovim", "fastfetch", "btop", "git", "ripgrep", "fd-find",
             "distrobox", "flatpak", "plymouth-plugin-script", "pipewire-utils", "xorriso", "cpio",
             "firewalld", "zram-generator-defaults", "xdg-user-dirs", "procps-ng", "file",
@@ -1058,8 +1078,8 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert 'if [ "$(uname -m)" = "x86_64" ]; then' in p1, (
             "01-packages.sh must gate intel-media-driver and steam-devices to x86_64 only"
         )
-        for slimmed in ("libreoffice-writer", "gnome-software", "showtime", "papers", "gnome-system-monitor"):
-            assert slimmed not in tokens, f"01-packages.sh should offload heavy package {slimmed} to Lyraster Curated"
+        for slimmed in ("libreoffice-writer", "gnome-software", "showtime", "papers", "gnome-system-monitor", "gtk4-layer-shell"):
+            assert slimmed not in tokens, f"01-packages.sh should not include {slimmed}"
 
         # Verify Lyraster Curated (Lyraster 精选) catalog (12 multi-arch + Steam x86_64), GTK4 apps, icons & desktop entries
         curated_catalog = json.loads(v.read_text("system_files/usr/share/lyraster/curated-apps.json"))
@@ -1137,31 +1157,194 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "com.lyraster.About.desktop must NOT exist (About is accessed inside Lyraster Curated and via CLI)"
         )
 
-        switcher_py = v.read_text("system_files/usr/bin/lyraster-switcher")
+        assert not v.p("system_files/usr/bin/lyraster-switcher").exists(), (
+            "Removed external system_files/usr/bin/lyraster-switcher must NOT exist"
+        )
+        assert not v.p("system_files/usr/lib/systemd/user/lyraster-switcher.service").exists(), (
+            "Removed external system_files/usr/lib/systemd/user/lyraster-switcher.service must NOT exist"
+        )
+
+        p0 = v.read_text("build_files/00-build-niri.sh")
         for needle in (
             "SPDX-License-Identifier: GPL-3.0-or-later",
-            "libgtk4-layer-shell.so.0",
-            "RTLD_GLOBAL",
-            "Gtk4LayerShell",
-            "Gsk.Transform",
-            "compute_arcade_pose",
-            "compute_cascade_pose",
-            "--self-test",
-            '"lyraster-switcher"',
+            "sources.env",
+            "NIRI_TARBALL_SHA256",
+            "sha256sum -c",
+            "patch -p1 --batch --forward",
+            "cargo build --release --locked",
+            "strip --strip-debug /out/niri",
+            "cmd_deps()",
+            "cmd_prepare()",
+            "cmd_build()",
+            "/out/niri",
         ):
-            assert needle in switcher_py, f"lyraster-switcher missing expected contract {needle!r}"
-        switcher_code = "\n".join(
-            line for line in switcher_py.splitlines() if not line.lstrip().startswith("#")
+            assert needle in p0, f"00-build-niri.sh missing expected contract {needle!r}"
+
+        build_local = v.read_text("scripts/build-local-arm64.sh")
+        assert "cmd_niri()" in build_local and "--target niri-builder" in build_local, (
+            "scripts/build-local-arm64.sh must expose fast incremental 'niri' subcommand targeting niri-builder"
         )
-        assert "screenshot-window" not in switcher_code and "wl-copy" not in switcher_code, (
-            "lyraster-switcher must NOT call niri screenshot-window or pollute user clipboard"
+
+        niri_patch = v.read_text("patches/niri/0001-lyraster-switcher3d.patch")
+        for needle in (
+            "perspective_card.frag",
+            "src/ui/switcher3d.rs",
+            "ProgramType::PerspectiveCard",
+            "CubicBezier(0.22, 0.88, 0.32, 1.0)",
+            "CubicBezier(0.20, 0.72, 0.28, 1.0)",
+            "OPEN_DURATION_MS: u64 = 360",
+            "CLOSE_DURATION_MS: u64 = 320",
+            "STEP_DURATION_MS: u64 = 340",
+            "CASCADE_PULL_DURATION_MS: u64 = 340",
+            "MORPH_DURATION_MS: u64 = 420",
+            "CAMERA_FOLLOW_DURATION_MS: u64 = 320",
+            "LINEAR_WRAP_DURATION_MS: u64 = 420",
+            "SWAP_COMP_DURATION_MS: u64 = 280",
+            "u_uv_rect",
+            "u_plate_alpha",
+            "compute_window_uv_rect",
+            "lyraster_gentle_curve",
+            "compute_arcade_pose_at_d_unclamped",
+            "compute_cascade_pose_at_slot_unclamped",
+            "compute_cascade_pose_with_pull",
+            "CASCADE_DRAG_PULL_OUT_MULT: f64 = 0.16",
+            "CASCADE_RECEDE_MULT: f64 = 0.68",
+            "CASCADE_RECEDE_OPEN_MS: u64 = 240",
+            "CASCADE_RECEDE_CLOSE_MS: u64 = 280",
+            "CASCADE_RECEDE_CLEAR_T: f64 = 0.88",
+            "cascade_recede_hold_until_settle",
+            "compute_cascade_groove_4dof_swap_reanchor",
+            "adjust_cascade_edge_pan_anchor_x",
+            "ARCADE_FOV_WIDTH_MULT: f64 = 1.55",
+            "effective_fov_d",
+            "effective_fov_d_with_wing",
+            "ARCADE_WING_EXPAND_MS: u64 = 280",
+            "resolve_arcade_slot_drop_focus_idx",
+            "ArcadeExpandedWingLayout",
+            "compute_arcade_expanded_wing_layout",
+            "compute_arcade_expanded_wing_pose",
+            "compute_arcade_stage_pose_with_wing",
+            "compute_cascade_max_inner_world_dx",
+            "apply_cascade_groove_drag_to_pose_signed",
+            "compute_cascade_groove_4dof_swap_reanchor_signed",
+            "collapse_arcade_wing",
+            "pointer_button_down_with_code",
+            "hovering_hero_center",
+            "resolve_hud_hint",
+            "resolve_hud_display_index",
+            "resolve_post_reorder_focus_idx",
+            "matches_pressed_button",
+            "adjust_indices_on_remove",
+            "adjust_drag_orig_on_remove",
+            "compute_restored_order_from_orig",
+            "orig_order",
+            "compute_edge_pan_scroll_delta",
+            "advance_drag_edge_pan",
+            "keep_front_while_settling",
+            "sync_cascade_pull_anims",
+            "cascade_camera_slot",
+            "cascade_visual_center_dx",
+            "CASCADE_PULL_OUT_MULT: f64 = 0.12",
+            "apply_cascade_neighbor_pull_suppression",
+            "apply_cascade_pull_hold_to_pose",
+            "release_cascade_pull_holds",
+            "release_single_cascade_pull_hold",
+            "blend_open_close_pose",
+            "compute_morphed_stage_pose",
+            "CASCADE_STEP_X_MULT: f64 = 0.30",
+            "cascade_drag_slot_span",
+            "accumulate_finger_scroll",
+            "handle_finger_scroll",
+            "AxisSource::Finger",
+            "window_mru_ui.is_open() || self.niri.switcher3d.active_output().is_some()",
+            "compute_post_swap_camera_target",
+            "should_recess_displaced_flank",
+            "apply_flank_recess_blend",
+            "unclamped: bool",
+            "struct SlotOffset",
+            "SLOT_OFFSET_DURATION_MS: u64 = 320",
+            "DROP_SETTLE_DURATION_MS: u64 = 300",
+            "set_arcade_size_override",
+            "arcade_configure_size",
+            "u_prev_tex",
+            "u_crossfade",
+            "u_plate_color",
+            "ARCADE_ANGLE_DEG: f64 = 46.0",
+            "ARCADE_STEP1_X_MULT: f64 = 0.54",
+            "CASCADE_ANGLE_DEG: f64 = 38.0",
+            "cascade_uniform_card_size",
+            "switcher3d_active",
+            "is_active_on",
+            "reorder_columns_by",
+            "original_desktop_size",
+            "resolve_hud_title",
+            "can_start_crossfade",
+            "DRAG_THRESHOLD_PX",
+            "pointer_button_down",
+            "drop_settle",
+            "u_exit_alpha",
+            "u_is_light",
+            "depth_dim_for_theme",
+            "snap_view_animations_for_output",
+            "OffscreenCommitSig",
+            "compute_4dof_swap_reanchor",
+            "try_swap_visual_slot",
+            "finish_or_cancel_drag",
+            "can_trigger_arcade_reflow",
+            "hud_target_index",
+            "drag_card_active_highlight",
+            "resolve_arcade_configure_size",
+            "force_close_switcher3d",
+            "should_close_on_output_resize",
+            "queue_redraw_switcher3d_output",
+            "should_block_out",
+            "transition_request_size_once_on_arcade_restore",
+            "drag_rail_slot_span",
+            "compute_fractional_scroll_settle_target",
+            "apply_drop_settle_to_pose",
+            "fold_regrab_compensation",
+            "ArcadeNext",
+            "ArcadePrev",
+            "CascadeNext",
+            "CascadePrev",
+            "ToggleArcade",
+            "ToggleCascade",
+        ):
+            assert needle in niri_patch, f"0001-lyraster-switcher3d.patch missing expected contract {needle!r}"
+        assert "CASCADE_EXIT_RIGHT_MAX_D" not in niri_patch, (
+            "0001-lyraster-switcher3d.patch must NOT hide right-edge Cascade cards (CASCADE_EXIT_RIGHT_MAX_D must be absent)"
         )
-        switcher_svc = v.read_text("system_files/usr/lib/systemd/user/lyraster-switcher.service")
+        assert "CASCADE_DRAG_TIEBREAK_Z_FRAC" not in niri_patch, (
+            "0001-lyraster-switcher3d.patch must NOT use CASCADE_DRAG_TIEBREAK_Z_FRAC (R9-1: zero nudge/release Z-flip)"
+        )
+        assert "CASCADE_SPREAD_OPEN_MS" not in niri_patch, (
+            "0001-lyraster-switcher3d.patch must NOT contain removed flat Drag-Spread Shelf (CASCADE_SPREAD_OPEN_MS)"
+        )
         assert (
-            "ExecStart=/usr/bin/lyraster-switcher daemon" in switcher_svc
-            and "LD_PRELOAD=/usr/lib64/libgtk4-layer-shell.so.0" in switcher_svc
-            and "WantedBy=graphical-session.target" in switcher_svc
-        ), "lyraster-switcher.service missing ExecStart, LD_PRELOAD, or WantedBy=graphical-session.target"
+            "ARCADE_FLANK_YIELD_OPEN_MS" not in niri_patch
+            and "arcade_flank_yield" not in niri_patch
+            and "apply_arcade_sticky_drag_to_pose" not in niri_patch
+        ), "0001-lyraster-switcher3d.patch must NOT contain removed legacy Arcade flank-yield / flattening drag code"
+        assert (
+            "ARCADE_DRAW_SCALE" not in niri_patch
+            and "apply_arcade_draw_lane_to_pose" not in niri_patch
+        ), "0001-lyraster-switcher3d.patch must NOT contain removed Plan A split-lane Arcade drag code"
+        assert (
+            "ARCADE_WING_FRONT_SORT_DEPTH" not in niri_patch
+            and "ARCADE_HERO_GROOVE_RECEDE_Z_FRAC" not in niri_patch
+            and "arcade_rail_screen_x" not in niri_patch
+            and "arcade_screen_x_to_u" not in niri_patch
+            and "ARCADE_BG_DOF_Z_FRAC" not in niri_patch
+            and "desired_arcade_wing_reveal" not in niri_patch
+            and "compute_arcade_groove_drag_pose" not in niri_patch
+        ), "0001-lyraster-switcher3d.patch must NOT contain removed legacy Arcade absolute-X rail-drag / DoF code"
+        assert (
+            "pointer_right_button_down" not in niri_patch
+            and "cancel_picked_drag" not in niri_patch
+            and "drop_picked_card" not in niri_patch
+            and "is_picked_mode" not in niri_patch
+            and "is_left_pointer_active" not in niri_patch
+        ), "0001-lyraster-switcher3d.patch must NOT contain removed right-click / two-finger Pick & Drop APIs"
 
         # Verify hicolor icons & app-icon.png dimensions
         for icon_rel, expected_dim in (
@@ -1192,10 +1375,12 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "firewalld.service" in p3 and "lyraster-os-release-sync.service" in p3 and "switcheroo-control.service" in p3, (
             "03-system-setup.sh must enable firewalld.service, switcheroo-control.service, and lyraster-os-release-sync.service"
         )
-        assert (
-            "graphical-session.target.wants/lyraster-switcher.service" in p3
-            and "systemctl --global enable lyraster-switcher.service" in p3
-        ), "03-system-setup.sh must enable lyraster-switcher.service globally and in /usr/lib/systemd/user/graphical-session.target.wants"
+        assert "lyraster-switcher.service" not in p3, (
+            "03-system-setup.sh must not reference removed lyraster-switcher.service"
+        )
+        assert "systemctl mask rpm-ostree-countme.timer rpm-ostree-countme.service" in p3, (
+            "03-system-setup.sh must mask rpm-ostree-countme.timer and rpm-ostree-countme.service"
+        )
         assert "SHELL=/usr/bin/zsh" in p3, "03-system-setup.sh must set SHELL=/usr/bin/zsh in /etc/default/useradd"
         assert "graphical.target" in p3, "03-system-setup.sh must set default graphical.target"
         assert "gtk-update-icon-cache" in p3 or "gtk4-update-icon-cache" in p3, (
@@ -1210,6 +1395,7 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "DMSANS_SHA256",
             "FLATHUB_REPO_SHA256",
             "HOMEBREW_INSTALL_SHA256",
+            "NIRI_TARBALL_SHA256",
         ):
             assert re.search(rf'^{key}="[0-9a-f]{{64}}"$', sources_env, re.MULTILINE), (
                 f"build_files/sources.env missing valid 64-hex SHA-256 for {key}"
@@ -1540,11 +1726,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert 'match namespace="^noctalia-backdrop"' in base and "place-within-backdrop true" in base, (
             "niri/base.kdl must define layer-rule matching ^noctalia-backdrop with place-within-backdrop true"
         )
-        assert re.search(
-            r'layer-rule\s*\{[^}]*match\s+namespace="\^lyraster-switcher\$"[^}]*background-effect\s*\{[^}]*blur\s+true[^}]*xray\s+false',
-            base,
-            re.DOTALL,
-        ), "niri/base.kdl must define layer-rule for ^lyraster-switcher$ with background-effect { blur true; xray false; }"
+        assert "lyraster-switcher" not in base, (
+            "niri/base.kdl must use compositor-native switcher actions (no external lyraster-switcher refs)"
+        )
         assert re.search(r'blur\s*\{[^}]*passes\s+3[^}]*offset\s+3\.0', base, re.DOTALL), (
             "niri/base.kdl must configure global Niri 26.04 blur block"
         )
@@ -1565,14 +1749,14 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "niri/base.kdl must configure cubic-bezier(0.16, 1.0, 0.3, 1.0) window-open/close shaders"
         )
         for switcher_bind in (
-            'Alt+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "next" "--hold" "alt"; }',
-            'Alt+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "arcade" "--direction" "prev" "--hold" "alt"; }',
-            'Mod+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "next" "--hold" "super"; }',
-            'Mod+Shift+Tab repeat=false { spawn "lyraster-switcher" "step" "--mode" "cascade" "--direction" "prev" "--hold" "super"; }',
-            'Mod+BracketLeft repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "arcade"; }',
-            'Mod+BracketRight repeat=false { spawn "lyraster-switcher" "toggle" "--mode" "cascade"; }',
+            "Alt+Tab repeat=false { arcade-next; }",
+            "Alt+Shift+Tab repeat=false { arcade-prev; }",
+            "Mod+Tab repeat=false { cascade-next; }",
+            "Mod+Shift+Tab repeat=false { cascade-prev; }",
+            "Mod+BracketLeft repeat=false { toggle-arcade; }",
+            "Mod+BracketRight repeat=false { toggle-cascade; }",
         ):
-            assert switcher_bind in base, f"niri/base.kdl missing switcher bind: {switcher_bind}"
+            assert switcher_bind in base, f"niri/base.kdl missing native switcher bind: {switcher_bind}"
         for noctalia_bind in (
             '"noctalia" "msg" "panel-toggle" "launcher"',
             '"noctalia" "msg" "panel-toggle" "control-center"',
@@ -1609,9 +1793,19 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         for subcmd in ("info", "about", "switcher", "apps", "install", "remove", "theme", "theme-sync", "update", "nvidia", "autologin", "audio", "dev-shell"):
             assert subcmd in cli, f"lyraster CLI missing subcommand {subcmd!r}"
         assert "/usr/bin/lyraster-about" in cli, "lyraster about must invoke /usr/bin/lyraster-about"
-        assert "/usr/bin/lyraster-switcher" in cli and 'toggle --mode "$mode"' in cli, (
-            "lyraster switcher must delegate to /usr/bin/lyraster-switcher toggle --mode"
-        )
+        assert (
+            'niri msg action "$action"' in cli
+            and "toggle-arcade" in cli
+            and "toggle-cascade" in cli
+            and "lyraster-switcher" not in cli
+        ), "lyraster switcher must invoke niri msg action toggle-arcade|toggle-cascade directly"
+        assert (
+            "set_gtk_prefer_dark" in cli
+            and "unset_gtk_prefer_dark" in cli
+            and "gtk-3.0/settings.ini" in cli
+            and "gtk-4.0/settings.ini" in cli
+            and "gtk/gtk4.css" in cli
+        ), "lyraster theme must update gtk-3.0/settings.ini, strip gtk-4.0/settings.ini static lock, and symlink responsive gtk4.css"
         assert "/usr/libexec/lyraster-niri-session" in cli, (
             "lyraster autologin must configure greetd with /usr/libexec/lyraster-niri-session"
         )
@@ -1628,6 +1822,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
             "lyraster nvidia must use bootc switch, read gpu-variant, and print Secure Boot note"
         )
         assert "--no-noctalia" in cli, "lyraster theme must support --no-noctalia flag"
+        assert "--no-transition" in cli and "do-screen-transition --delay-ms 120" in cli and "lyraster-no-transition-once" in cli, (
+            "lyraster theme/theme-sync must support --no-transition, one-shot login suppression, and niri do-screen-transition --delay-ms 120"
+        )
         assert "noctalia msg theme-mode-set" in cli, "lyraster theme must invoke noctalia msg theme-mode-set"
         assert "noctalia msg wallpaper-get" in cli and "noctalia msg wallpaper-set" in cli, (
             "lyraster CLI must query/set Noctalia wallpaper while preserving custom wallpapers"
@@ -1649,7 +1846,9 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         assert "Lyraster.json" in sinit and "fcitx5/profile" in sinit, (
             "lyraster-session-init must seed Lyraster.json palette and fcitx5/profile"
         )
-        assert "--no-noctalia" in sinit, "lyraster-session-init must run lyraster theme ... --no-noctalia"
+        assert "--no-noctalia" in sinit and "--no-transition" in sinit and "lyraster-no-transition-once" in sinit, (
+            "lyraster-session-init must run lyraster theme/theme-sync with --no-transition and one-shot suppression"
+        )
         assert "lyraster-desktop.target" in sinit and "sync_managed_config" in sinit, (
             "lyraster-session-init must supervise daemons via lyraster-desktop.target and sync Noctalia templates safely"
         )
@@ -1802,6 +2001,50 @@ def run_all_checks(root: Path) -> list[CheckResult]:
         gcon = v.read_text("system_files/usr/share/lyraster/gtk/conservatory.css")
         assert "#0d0b15" in gobs.lower() and "#f6f3fa" in gcon.lower(), (
             "GTK CSS files must match Observatory (#0d0b15) and Conservatory (#f6f3fa) palettes"
+        )
+        for css_name, css_txt in (("observatory.css", gobs), ("conservatory.css", gcon)):
+            for var in (":root", "--window-bg-color:", "--headerbar-bg-color:", "--card-bg-color:", "--accent-bg-color:", "@define-color window_bg_color"):
+                assert var in css_txt, f"{css_name} missing Libadwaita/GTK3 token {var!r}"
+            assert "window,\n.background" not in css_txt, f"{css_name} must not force blunt window/.background override"
+
+        gtk4_css = v.read_text("system_files/usr/share/lyraster/gtk/gtk4.css")
+        for needle in (
+            "@media (prefers-color-scheme: dark)",
+            "@media (prefers-color-scheme: light)",
+            "--window-bg-color: #0d0b15;",
+            "--window-bg-color: #f6f3fa;",
+            "--accent-bg-color: #a78bfa;",
+            "--accent-bg-color: #6e4ec2;",
+            ".lyraster-version-pill",
+            "#ece6f5",
+            "#482c8f",
+            "#191529",
+            "#c4b5fd",
+        ):
+            assert needle in gtk4_css, f"gtk4.css missing responsive live-theme rule {needle!r}"
+
+        skel_gtk4_css = v.p("system_files/etc/skel/.config/gtk-4.0/gtk.css")
+        assert skel_gtk4_css.is_symlink() and os.readlink(skel_gtk4_css) == "/usr/share/lyraster/gtk/gtk4.css", (
+            "etc/skel/.config/gtk-4.0/gtk.css must symlink to /usr/share/lyraster/gtk/gtk4.css"
+        )
+        assert not v.p("system_files/etc/skel/.config/gtk-4.0/settings.ini").exists(), (
+            "etc/skel/.config/gtk-4.0/settings.ini must NOT exist (static prefer-dark locks live portal switching)"
+        )
+
+        ini3_cp = configparser.ConfigParser(interpolation=None)
+        ini3_cp.read_string(v.read_text("system_files/etc/skel/.config/gtk-3.0/settings.ini"))
+        assert ini3_cp.get("Settings", "gtk-application-prefer-dark-theme", fallback=None) == "1", (
+            "system_files/etc/skel/.config/gtk-3.0/settings.ini must set [Settings] gtk-application-prefer-dark-theme=1"
+        )
+
+        portal_cp = configparser.ConfigParser(interpolation=None)
+        portal_cp.optionxform = str
+        portal_cp.read_string(v.read_text("system_files/etc/xdg/xdg-desktop-portal/niri-portals.conf"))
+        assert portal_cp.get("preferred", "org.freedesktop.impl.portal.Settings", fallback=None) == "gtk;gnome;", (
+            "niri-portals.conf must route org.freedesktop.impl.portal.Settings=gtk;gnome;"
+        )
+        assert portal_cp.get("preferred", "org.freedesktop.impl.portal.ScreenCast", fallback=None) == "gnome;", (
+            "niri-portals.conf must keep ScreenCast=gnome;"
         )
 
         fonts = v.read_text("system_files/etc/fonts/local.conf")

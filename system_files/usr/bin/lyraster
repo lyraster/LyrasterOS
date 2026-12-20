@@ -21,9 +21,10 @@ Commands:
   apps                                   Open Lyraster Curated (GTK4 one-click app installer)
   install [list|<id>]                    List or install a curated app (run "list" for all curated apps)
   remove <id>                            Uninstall a curated app
-  theme [observatory|conservatory|toggle] [--no-noctalia]
+  theme [observatory|conservatory|toggle] [--no-noctalia] [--no-transition]
                                          Get or switch active desktop theme
-  theme-sync <dark|light>                Sync desktop theme from Noctalia theme-mode hook
+  theme-sync [dark|light] [--no-transition]
+                                         Sync desktop theme from Noctalia theme-mode hook
   update                                 Run atomic OS update via bootc upgrade
   nvidia [on|off|status]                 Switch between standard and NVIDIA Open (x86_64) OCI image
   autologin [on [user]|off|status]       Configure greetd autologin into Niri
@@ -64,6 +65,65 @@ file_sha256() {
   else
     python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$target"
   fi
+}
+
+set_gtk_prefer_dark() {
+  local target="$1"
+  local dark_val="$2"
+  local dir tmp
+  dir="$(dirname "$target")"
+  mkdir -p "$dir"
+  tmp="$(mktemp "${dir}/.$(basename "$target").XXXXXX")"
+  if [ -f "$target" ]; then
+    awk -v val="$dark_val" '
+      BEGIN { in_settings=0; saw_settings=0; wrote=0 }
+      /^\[Settings\][[:space:]]*$/ {
+        in_settings=1; saw_settings=1; print; next
+      }
+      /^\[/ {
+        if (in_settings && !wrote) {
+          print "gtk-application-prefer-dark-theme=" val
+          wrote=1
+        }
+        in_settings=0; print; next
+      }
+      in_settings && /^[[:space:]]*gtk-application-prefer-dark-theme[[:space:]]*=/ {
+        if (!wrote) {
+          print "gtk-application-prefer-dark-theme=" val
+          wrote=1
+        }
+        next
+      }
+      { print }
+      END {
+        if (!saw_settings) {
+          if (NR > 0) print ""
+          print "[Settings]"
+          print "gtk-application-prefer-dark-theme=" val
+        } else if (in_settings && !wrote) {
+          print "gtk-application-prefer-dark-theme=" val
+        }
+      }
+    ' "$target" > "$tmp"
+  else
+    printf '[Settings]\ngtk-application-prefer-dark-theme=%s\n' "$dark_val" > "$tmp"
+  fi
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$target"
+}
+
+unset_gtk_prefer_dark() {
+  local target="$1"
+  [ -f "$target" ] || return 0
+  if ! grep -Eq '^[[:space:]]*gtk-application-prefer-dark-theme[[:space:]]*=' "$target"; then
+    return 0
+  fi
+  local dir tmp
+  dir="$(dirname "$target")"
+  tmp="$(mktemp "${dir}/.$(basename "$target").XXXXXX")"
+  grep -Ev '^[[:space:]]*gtk-application-prefer-dark-theme[[:space:]]*=' "$target" > "$tmp" || true
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$target"
 }
 
 sync_noctalia_wallpaper() {
@@ -201,11 +261,15 @@ cmd_info() {
 cmd_theme() {
   local target=""
   local no_noctalia=0
+  local no_transition=0
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-noctalia)
         no_noctalia=1
+        ;;
+      --no-transition)
+        no_transition=1
         ;;
       observatory|conservatory|toggle)
         if [ -n "$target" ]; then
@@ -245,10 +309,25 @@ cmd_theme() {
   mkdir -p "$STATE_DIR" "${XDG_CONF}/gtk-3.0" "${XDG_CONF}/gtk-4.0" "${XDG_CONF}/yazi"
   atomic_write "$THEME_FILE" "$mode"
 
+  if [ "$no_transition" -eq 0 ] && [ -n "${NIRI_SOCKET:-}" ] && command -v niri >/dev/null 2>&1; then
+    niri msg action do-screen-transition --delay-ms 120 >/dev/null 2>&1 || true
+  fi
+
   ln -sfn "${BRAND_DIR}/niri/themes/${mode}.kdl" "${STATE_DIR}/niri-theme.kdl"
   ln -sfn "${BRAND_DIR}/kitty/${mode}.conf" "${STATE_DIR}/kitty-theme.conf"
-  ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-4.0/gtk.css"
+  if [ -f "${BRAND_DIR}/gtk/gtk4.css" ]; then
+    ln -sfn "${BRAND_DIR}/gtk/gtk4.css" "${XDG_CONF}/gtk-4.0/gtk.css"
+  else
+    ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-4.0/gtk.css"
+  fi
   ln -sfn "${BRAND_DIR}/gtk/${mode}.css" "${XDG_CONF}/gtk-3.0/gtk.css"
+  local dark_flag="1"
+  if [ "$mode" = "conservatory" ]; then
+    dark_flag="0"
+  fi
+  set_gtk_prefer_dark "${XDG_CONF}/gtk-3.0/settings.ini" "$dark_flag"
+  # Keep GTK4 driven live by xdg-desktop-portal color-scheme + responsive gtk4.css
+  unset_gtk_prefer_dark "${XDG_CONF}/gtk-4.0/settings.ini"
   if [ -f "${BRAND_DIR}/yazi/${mode}.toml" ]; then
     local yazi_theme="${XDG_CONF}/yazi/theme.toml"
     if [ ! -e "$yazi_theme" ] || [ -L "$yazi_theme" ] \
@@ -276,6 +355,7 @@ cmd_theme() {
   fi
 
   if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita' >/dev/null 2>&1 || true
     if [ "$mode" = "observatory" ]; then
       gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
     else
@@ -294,8 +374,41 @@ cmd_theme() {
 }
 
 cmd_theme_sync() {
-  local noctalia_mode="${1:-}"
+  local noctalia_mode=""
+  local no_transition=0
   local mode=""
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --no-transition)
+        no_transition=1
+        ;;
+      dark|light)
+        if [ -n "$noctalia_mode" ]; then
+          printf 'lyraster theme-sync: unexpected extra argument "%s"\n' "$1" >&2
+          return 1
+        fi
+        noctalia_mode="$1"
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      *)
+        printf 'lyraster theme-sync: expected "dark" or "light" (got "%s")\n' "$1" >&2
+        return 1
+        ;;
+    esac
+    shift
+  done
+
+  if [ -z "$noctalia_mode" ]; then
+    if [ "$(current_theme)" = "conservatory" ]; then
+      noctalia_mode="light"
+    else
+      noctalia_mode="dark"
+    fi
+  fi
 
   case "$noctalia_mode" in
     dark)
@@ -304,19 +417,20 @@ cmd_theme_sync() {
     light)
       mode="conservatory"
       ;;
-    *)
-      printf 'lyraster theme-sync: expected "dark" or "light" (got "%s")\n' "$noctalia_mode" >&2
-      return 1
-      ;;
   esac
 
-  sync_noctalia_wallpaper "$mode"
-
-  if [ "$(current_theme)" = "$mode" ]; then
-    return 0
+  local runtime_dir="${XDG_RUNTIME_DIR:-}"
+  if [ -n "$runtime_dir" ] && [ -f "${runtime_dir}/lyraster-no-transition-once" ]; then
+    rm -f "${runtime_dir}/lyraster-no-transition-once"
+    no_transition=1
   fi
 
-  cmd_theme "$mode" --no-noctalia
+  sync_noctalia_wallpaper "$mode"
+  if [ "$no_transition" -eq 1 ]; then
+    cmd_theme "$mode" --no-noctalia --no-transition
+  else
+    cmd_theme "$mode" --no-noctalia
+  fi
 }
 
 cmd_update() {
@@ -652,8 +766,14 @@ cmd_about() {
 
 cmd_switcher() {
   local mode="${1:-arcade}"
+  local action=""
   case "$mode" in
-    arcade|cascade) ;;
+    arcade)
+      action="toggle-arcade"
+      ;;
+    cascade)
+      action="toggle-cascade"
+      ;;
     -h|--help)
       usage
       return 0
@@ -664,18 +784,11 @@ cmd_switcher() {
       ;;
   esac
 
-  local switcher_bin=""
-  if [ -x /usr/bin/lyraster-switcher ]; then
-    switcher_bin="/usr/bin/lyraster-switcher"
-  elif command -v lyraster-switcher >/dev/null 2>&1; then
-    switcher_bin="$(command -v lyraster-switcher)"
-  elif [ -x "$(dirname "$0")/lyraster-switcher" ]; then
-    switcher_bin="$(dirname "$0")/lyraster-switcher"
-  else
-    printf 'lyraster switcher: lyraster-switcher not found.\n' >&2
+  if ! command -v niri >/dev/null 2>&1; then
+    printf 'lyraster switcher: niri command not found.\n' >&2
     return 1
   fi
-  exec "$switcher_bin" toggle --mode "$mode"
+  exec niri msg action "$action"
 }
 
 cmd_apps() {
