@@ -45,6 +45,10 @@ LyrasterOS builds declaratively from a single `Containerfile` into multi-archite
 | Violet Accent (`primary`) | `#a78bfa` | `#6e4ec2` | Focus ring start, active states |
 | Amber Accent (`secondary`) | `#e2a86b` | `#bd8042` | Focus ring end, warm secondary accents |
 
+| ![Observatory dark theme](assets/arpeggio-observatory.png) | ![Conservatory light theme](assets/arpeggio-conservatory.png) |
+|---|---|
+| <sub>**Fig. 01** · Observatory (Dark) — Kitty (`fastfetch`) + About LyrasterOS.</sub> | <sub>**Fig. 02** · Conservatory (Light) — About LyrasterOS + Lyraster Curated.</sub> |
+
 ---
 
 ## Installation
@@ -185,6 +189,10 @@ LyrasterOS aligns compositor motion and surface optics with the [`lyraster.com`]
   - **Cascade** (`Super + Tab` / `Super + ]`): Uniform `+28°` diagonal Flip 3D depth stack receding front-left to back-right-up.
   - **VM-Safe Sticky Controls**: `Super + [` (`toggle-arcade`), `Super + ]` (`toggle-cascade`), and `lyraster switcher [arcade|cascade]` stay open without relying on modifier key-up events (immune to Parallels/UTM/QEMU host key capture); cycle with `Tab` / `Shift+Tab` / Arrows / `H` / `L` / scroll wheel, press `V` to morph live between `Arcade` and `Cascade`, `Enter` or click to focus, `Esc` to cancel.
 
+![Arcade 3D Window Switcher](assets/arpeggio-arcade.png)
+
+<sub>**Fig. 03** · Compositor-native 3D `Arcade` Cover Flow with live `V`-key morph to `Cascade`.</sub>
+
 ---
 
 ## Keyboard Shortcuts
@@ -243,6 +251,17 @@ noctalia msg settings-toggle
 ```
 
 To test Niri rules live, add overrides directly to `~/.config/niri/config.kdl` (which includes `/usr/share/lyraster/niri/base.kdl` and `~/.config/lyraster/niri-theme.kdl`).
+
+---
+
+## Design & Security Notes
+
+`LYR-01 Arpeggio` intentionally favors frictionless first-boot setup for virtual machines and personal workstations. If you deploy it on a daily-driver bare-metal machine, review these deliberate defaults:
+
+- **Autologin & Default Keyring**: First boot configures `greetd` autologin and seeds a passwordless `Default_keyring.keyring` so `gnome-keyring` never interrupts the first desktop session. For multi-user or daily bare-metal workstations, disable autologin (`lyraster autologin off`), remove `~/.local/share/keyrings/Default_keyring.keyring` and `default`, and re-login through `tuigreet` to switch to a password-encrypted login keyring.
+- **Password Policy & QCOW2 Default Credentials**: `/etc/security/pwquality.conf.d/99-lyraster.conf` relaxes password complexity checks (`minlen = 1`, `enforcing = 0`) for convenient local/VM testing, and pre-built `.qcow2` images ship with default credentials (`vega` / `vega-arpeggio`). Always set a strong passphrase with `passwd` on any networked or bare-metal install.
+- **Silent Clash Verge Rev Preinstall**: Clash Verge Rev is preinstalled without autostart or enabled background services; `verge-mihomo` carries `cap_net_admin,cap_net_bind_service+ep` on immutable `/usr` so TUN mode works without runtime `/usr` writes.
+- **Browser Defaults**: Firefox disables telemetry and start-page noise (`about:blank`) and sets **Bing** as the default search engine so web search works out of the box even in network environments without a proxy; you can change it freely in Firefox settings (`Locked: false`).
 
 ---
 

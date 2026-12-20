@@ -12,6 +12,10 @@ The lightweight, dual-architecture (`linux/amd64` & `linux/arm64`) **Alpine Linu
 - **Compat Layer**: `gcompat`, `libstdc++`, `libgcc`, `libatomic`, `musl-locales`, `ca-certificates`
 - **Users**: default `root` (rose-red `#e57a8a` prompt) + preconfigured non-root `vega` (`uid=1000`, `wheel` passwordless `sudo`, Observatory violet/amber prompt)
 
+<img src="../../docs/assets/amaryllis-terminal.png" alt="LyrasterOS LYR-EX Amaryllis running in Apple container machine" width="680">
+
+<sub>**Fig. 01** · `LYR-EX Amaryllis` running inside Apple `container machine` — `fastfetch`, `lyraster doctor`, and the Observatory dual-line prompt.</sub>
+
 ---
 
 ## Quick Start
@@ -31,11 +35,13 @@ podman run -it --rm ghcr.io/lyraster/lyrasteros:amaryllis
 
 ### 2. OrbStack Linux Machine (Cloud-init)
 
-Provision a native OrbStack Alpine Linux machine with the `LYR-EX Amaryllis` stack directly from this repository:
+Provision a native OrbStack Alpine Linux machine with the `LYR-EX Amaryllis` shell environment directly from this repository:
 
 ```bash
 orb create alpine amaryllis --user-data extra/amaryllis/orbstack/cloud-init.yaml
 ```
+
+> **Note**: `orbstack/cloud-init.yaml` provisions a lightweight base profile (`gcompat`, `vega`, `zsh`/`fish`/`bash`, Observatory prompts, and `/etc/os-release`) without the OCI image's `lyraster` CLI or bundled `fastfetch`/`btop`/`yazi`/`nvim`/`tmux` theme configs. For the complete Amaryllis experience, run `ghcr.io/lyraster/lyrasteros:amaryllis` via OrbStack Docker or Distrobox.
 
 ### 3. Distrobox (including inside `LYR-01 Arpeggio`)
 
